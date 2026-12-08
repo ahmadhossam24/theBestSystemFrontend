@@ -13,8 +13,8 @@
 // by parseDateText below. Stored format: "YYYY-MM-DD HH:mm" (24h) or
 // "YYYY-MM-DD" when there is no time of day.
 // ---------------------------------------------------------------------------
-import { createRow, nowStamp } from "./rowModel";
-import { makeUploadEvent } from "./history";
+import { createRow, nowStamp } from "./rowModel.js";
+import { makeUploadEvent } from "./history.js";
 
 const pad = (n) => String(n).padStart(2, "0");
 
@@ -289,13 +289,14 @@ export function convertRows(rows, plan) {
 
 // Rows + one "upload" history event each, sharing ONE upload timestamp.
 // dataset table -> row belongs to it as its dataset type; general table -> row sits in it directly.
-export function buildImportedRows(table, records, fileName, by) {
-  const stamp = nowStamp();
-  const at = new Date().toISOString();
+export function buildImportedRows(table, records, fileName, by, {date = new Date(), newRowId} = {}) {
+  const stamp = nowStamp(date);
+  const at = date.toISOString();
   const rows = [];
   const events = [];
   for (const rec of records) {
     const row = createRow({
+      id: newRowId?.(), now: at,
       datasetTableId: table.tableType === "dataset" ? table.id : null,
       generalTableId: table.tableType === "general" ? table.id : null,
       values: { ...rec.values, uploadDate: stamp },

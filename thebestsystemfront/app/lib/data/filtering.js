@@ -9,7 +9,7 @@
 //
 // filters = { [cellId]: "value"  |  { from: "YYYY-MM-DD", to: "YYYY-MM-DD" } }
 // ---------------------------------------------------------------------------
-import { getCellValue } from "./rowModel";
+import { getCellValue } from "./rowModel.js";
 
 export const EMPTY = "__empty__"; // choices filter value: rows where the cell is blank
 

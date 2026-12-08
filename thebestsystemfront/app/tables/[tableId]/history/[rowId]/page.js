@@ -4,13 +4,11 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useTables } from "../../../../setup-table/hooks/useTables";
-import { getHistory, getRow } from "../../../../lib/data/db";
 import { useSession } from "../../../../lib/org/session.js";
 import { useScope } from "../../../../lib/org/scope.js";
-import { canReachTeam } from "../../../../lib/data/dataRules";
 import { usePerms } from "../../../../lib/data/permStore";
-import { lifecycleEventVisibleTo, tableVisibleTo } from "../../../../lib/data/agentPerms";
-import { resolveColumns } from "../../../../lib/data/rowModel";
+import { openTable } from "../../../../lib/data/tableService.js";
+import { browserTableService as service } from "../../../../lib/data/browserTableService.js";
 import { describeEvent, formatStamp } from "../../../../lib/data/history";
 
 export default function RowHistoryPage() {
@@ -18,38 +16,25 @@ export default function RowHistoryPage() {
   const { tables, globalsByTeam, loaded } = useTables();
   const { user } = useSession();
   const { teams, ready: teamsReady } = useScope(user);
-  const found = tables.find((t) => t.id === tableId);
   const { perms, ready: permsReady } = usePerms();
-  const seesTable = !found || !user || tableVisibleTo(perms, user, found, resolveColumns(found, tables.filter((t) => t.teamId === found.teamId), null));
-  const allowed = !!found && teamsReady && permsReady && canReachTeam(teams, found.teamId) && seesTable;
-  const table = allowed ? found : undefined;
-
-  const lifecycleToken = JSON.stringify([rowId, tables, globalsByTeam]);
-  const [state, setState] = useState({ status: "loading", row: null, events: [] });
-
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        const [row, events] = await Promise.all([getRow(rowId), getHistory(rowId)]);
-        if (!cancelled) setState({ status: "ready", row: row || null, events, lifecycleToken });
-      } catch (e) {
-        if (!cancelled) setState({ status: "error", row: null, events: [], message: e?.message, lifecycleToken });
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [rowId, lifecycleToken]);
-
-  const backHref = table ? `/tables/${table.id}` : "/";
-  const { row: rawRow, events: allEvents } = state.lifecycleToken === lifecycleToken ? state : { row: null, events: [] };
-  const historyReady = state.status === "ready" && state.lifecycleToken === lifecycleToken;
-  // an agent never sees old/new values of columns that are hidden from him
-  const events = allEvents.filter((e) => lifecycleEventVisibleTo(perms, user, table, tables, globalsByTeam[table?.teamId], e));
-  // the row must belong to this table's own team (a URL can't be used to peek at another team's row)
-  const row =
-    table && rawRow && [rawRow.datasetTableId, rawRow.generalTableId].some((id) => id && tables.find((t) => t.id === id)?.teamId === table.teamId) ? rawRow : null;
+  const ctx={tables,globalsByTeam,user,teams,perms};
+  const ready=loaded&&teamsReady&&permsReady&&!!user;
+  const table=ready?openTable(ctx,tableId)?.table:undefined;
+  const lifecycleToken=JSON.stringify([tableId,rowId,ctx]);
+  const [state,setState]=useState({status:'loading',token:''});
+  useEffect(()=>{
+    if(!table)return;
+    let cancelled=false;
+    service.history(ctx,tableId,rowId).then(result=>{
+      if(!cancelled)setState({status:result.ok?'ready':result.code==='not_found'?'missing':'error',result,token:lifecycleToken});
+    });
+    return()=>{cancelled=true;};
+  },[lifecycleToken,ready]);
+  const current=state.token===lifecycleToken?state:{status:'loading'};
+  const row=table&&current.status==='ready'?current.result.value:null;
+  const events=row?.events||[];
+  const historyReady=current.status==='ready'||current.status==='missing';
+  const backHref=table?`/tables/${table.id}`:'/';
 
   return (
     <div>
@@ -60,13 +45,13 @@ export default function RowHistoryPage() {
       <h1 className="text-xl font-semibold text-slate-800">Transaction history</h1>
       {table && row && (
         <p className="mb-6 mt-1 text-sm text-slate-400">
-          {[row.values?.landline, row.values?.name].filter(Boolean).join(" · ") || `Row ${rowId}`}
+          {row.header || `Row ${rowId}`}
         </p>
       )}
 
-      {loaded && teamsReady && !table && <p className="mt-4 text-sm text-slate-400" data-testid="table-missing">This table isn&apos;t available to you.</p>}
-      {(state.status === "loading" || state.lifecycleToken !== lifecycleToken || !loaded || !teamsReady) && <p className="mt-4 text-sm text-slate-400">Loading…</p>}
-      {state.status === "error" && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{state.message}</p>}
+      {ready && !table && <p className="mt-4 text-sm text-slate-400" data-testid="table-missing">This table isn&apos;t available to you.</p>}
+      {(!ready || (table && current.status === "loading")) && <p className="mt-4 text-sm text-slate-400">Loading…</p>}
+      {table && current.status === "error" && <p className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{current.result.message}</p>}
       {table && historyReady && !row && <p className="mt-4 text-sm text-slate-400">This row no longer exists.</p>}
 
       {table && historyReady && row && (

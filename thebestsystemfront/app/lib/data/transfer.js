@@ -8,16 +8,15 @@
 // A table's own extras are never touched: after a move the old table's extras stay stored but
 // hidden (nothing reads them), and show again if the row comes back.
 // ---------------------------------------------------------------------------
-import { makeTransferEvent } from "./history";
+import { makeTransferEvent } from "./history.js";
 
 export const transferTargets = (tables, currentTable) =>
   tables.filter((t) => t.tableType === "general" && t.id !== currentTable?.id);
 
 // -> { nextRows, events, copied, moved, unchanged }
-export function planTransfer({ rows, ids, target, table, by, tables }) {
+export function planTransfer({ rows, ids, target, table, by, tables, at = new Date().toISOString() }) {
   if (!target || target.tableType !== "general") throw new Error("Rows can only be transferred into a general table.");
   const wanted = ids instanceof Set ? ids : new Set(ids);
-  const at = new Date().toISOString();
   const picks = [];
   let unchanged = 0;
   for (const row of rows) {

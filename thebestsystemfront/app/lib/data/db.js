@@ -100,9 +100,17 @@ export async function putRows(rows, events = []) {
   const tx = db.transaction(["rows", "history"], "readwrite");
   const rowStore = tx.objectStore("rows");
   const historyStore = tx.objectStore("history");
-  rows.forEach((r) => rowStore.put(r));
-  events.forEach((e) => historyStore.put(e));
-  await txDone(tx);
+  const done = txDone(tx);
+  try {
+    rows.forEach((r) => rowStore.put(r));
+    events.forEach((e) => historyStore.put(e));
+  } catch (error) {
+    // IndexedDB can throw synchronously (e.g. invalid key). Abort queued writes too.
+    tx.abort();
+    await done.catch(() => {});
+    throw error;
+  }
+  await done;
 }
 
 // One edit = the changed row + its history event, saved together or not at all.

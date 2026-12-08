@@ -9,14 +9,13 @@
 //   that dataset type; other selected rows are `skipped`, never given stray extras
 // - all rows get the SAME `at`, and one history event each (type "bulk-edit")
 // ---------------------------------------------------------------------------
-import { applyCellEdit, getCellValue } from "./rowModel";
-import { makeBulkEditEvent } from "./history";
+import { applyCellEdit, getCellValue } from "./rowModel.js";
+import { makeBulkEditEvent } from "./history.js";
 
 export const bulkColumns = (columns) => columns.filter((c) => c.type === "choices" && !c.readOnly);
 
-export function planBulkEdit({ rows, ids, column, value, by, table, tables }) {
+export function planBulkEdit({ rows, ids, column, value, by, table, tables, at = new Date().toISOString() }) {
   const wanted = ids instanceof Set ? ids : new Set(ids);
-  const at = new Date().toISOString();
   const nextRows = [];
   const targets = [];
   let unchanged = 0;
@@ -37,7 +36,7 @@ export function planBulkEdit({ rows, ids, column, value, by, table, tables }) {
   }
   const events = [];
   for (const { row, old } of targets) {
-    const next = applyCellEdit(row, column, value);
+    const next = applyCellEdit(row, column, value, at);
     nextRows.push(next);
     events.push(makeBulkEditEvent({ rowId: row.id, by, table, column, from: old, to: value, bulkCount: targets.length, at }));
   }

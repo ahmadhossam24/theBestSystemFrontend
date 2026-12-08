@@ -1,40 +1,18 @@
 "use client";
-
-import { useCallback, useEffect, useRef, useState } from "react";
-import { getRowsForTable } from "./db";
-
-// Loads every row that appears in `table` from IndexedDB.
-// `setRows` lets the page apply an edit instantly; `reload()` re-reads from the database.
-export function useTableRows(table, lifecycleToken = "") {
-  const [rows, setRows] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const latest = useRef(0); // ignore results of a load that was superseded
-
-  const tableId = table?.id;
-  const tableType = table?.tableType;
-  const schemaVersion = table ? JSON.stringify([table.columns, table.deletedColumns]) : "";
-
-  const reload = useCallback(async () => {
-    if (!tableId) return;
-    const mine = ++latest.current;
-    setLoading(true);
-    try {
-      const data = await getRowsForTable({ id: tableId, tableType });
-      if (mine === latest.current) {
-        setRows(data);
-        setError("");
-      }
-    } catch (e) {
-      if (mine === latest.current) setError(e?.message || "Could not read rows.");
-    } finally {
-      if (mine === latest.current) setLoading(false);
-    }
-  }, [tableId, tableType]);
-
-  useEffect(() => {
-    reload();
-  }, [reload, schemaVersion, lifecycleToken]);
-
-  return { rows, setRows, loading, error, reload };
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {browserTableService as service} from './browserTableService.js';
+import {unwrap} from './tableService.js';
+// Workspace keyed by actor/table; permission/schema changes invalidate pending reads.
+export function useTableRows(table,ctx,lifecycleToken='') {
+  const [rows,setRows]=useState([]),[loading,setLoading]=useState(true),[error,setError]=useState('');
+  const latest=useRef(0), context=useRef(ctx);context.current=ctx;
+  const tableId=table.id;
+  const reload=useCallback(async()=>{
+    const mine=++latest.current;setLoading(true);
+    try{const data=unwrap(await service.query(context.current,tableId));if(mine===latest.current){setRows(data);setError('');}}
+    catch(e){if(mine===latest.current)setError(e.message||'Could not read rows.');}
+    finally{if(mine===latest.current)setLoading(false);}
+  },[tableId]);
+  useEffect(()=>{reload();return()=>{latest.current++;};},[reload,lifecycleToken]);
+  return {rows,setRows,loading,error,reload};
 }

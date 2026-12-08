@@ -33,9 +33,8 @@ export function nowStamp(d = new Date()) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function createRow({ datasetTableId = null, generalTableId = null, values = {}, extras = {}, sample = false } = {}) {
-  const now = new Date().toISOString();
-  const row = { id: newRowId(), datasetTableId, generalTableId, values, extras, createdAt: now, updatedAt: now };
+export function createRow({ datasetTableId = null, generalTableId = null, values = {}, extras = {}, sample = false, id = newRowId(), now = new Date().toISOString() } = {}) {
+  const row = { id, datasetTableId, generalTableId, values, extras, createdAt: now, updatedAt: now };
   if (sample) row.sample = 1;
   return row;
 }
@@ -95,8 +94,7 @@ export function getCellValue(row, col, tables) {
 
 // Returns a NEW row with one cell changed (never mutates). Built-in and shared
 // columns live in `values`; a table's own extras live in extras[ownerTableId].
-export function applyCellEdit(row, col, value) {
-  const updatedAt = new Date().toISOString();
+export function applyCellEdit(row, col, value, updatedAt = new Date().toISOString()) {
   if (col.ownerTableId) {
     const mine = row.extras?.[col.ownerTableId] || {};
     return { ...row, extras: { ...row.extras, [col.ownerTableId]: { ...mine, [col.key]: value } }, updatedAt };

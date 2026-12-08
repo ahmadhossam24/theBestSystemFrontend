@@ -1,0 +1,31 @@
+"use client";
+import {useEffect,useRef,useState} from 'react';
+import {rangeIds,updateSelection} from './selection.js';
+export function useRowSelection({tableId,visibleRows,pageRows,datasetFilter,deferredSearch,filters}) {
+  const [selected,setSelected]=useState(()=>new Set());
+  const anchorRef=useRef(null);
+  useEffect(()=>{setSelected(new Set());anchorRef.current=null;},[tableId,datasetFilter,deferredSearch,filters]);
+  const pageAllSelected = pageRows.length > 0 && pageRows.every((r) => selected.has(r.id));
+  const pageSomeSelected = pageRows.some((r) => selected.has(r.id));
+
+  // Plain click toggles one row. Shift-click ticks/unticks everything between the
+  // last-clicked row and this one (across pages, in the order currently shown).
+  const toggleRow = (rowId, checked, shift) => {
+    const ids = rangeIds(visibleRows, anchorRef.current, rowId, shift);
+    anchorRef.current = rowId; // set here, never inside the updater (React runs updaters twice in dev)
+    setSelected(prev => updateSelection(prev,ids,checked));
+  };
+
+  const togglePage = (checked) => {
+    const ids = pageRows.map((r) => r.id);
+    setSelected(prev => updateSelection(prev,ids,checked));
+  };
+
+  const selectAllMatching = () => setSelected(new Set(visibleRows.map((r) => r.id)));
+  const clearSelection = () => {
+    setSelected(new Set());
+    anchorRef.current = null;
+  };
+
+  return {selected,pageAllSelected,pageSomeSelected,toggleRow,togglePage,selectAllMatching,clearSelection};
+}

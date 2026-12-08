@@ -1,0 +1,90 @@
+Stage 14 test results — Node v22.16.0, TZ=Africa/Cairo
+
+
+=== perm.test.mjs
+2322 checks passed, 0 failed
+
+=== service.test.mjs
+memory: 130 passed, 0 failed
+indexeddb: 130 passed, 0 failed
+
+268 passed, 0 failed
+
+ALL TESTS PASSED
+=== seed ===
+17 passed, 0 failed
+=== routes ===
+59 passed, 0 failed
+=== perms.data ===
+39 passed, 0 failed
+=== export ===
+15 passed, 0 failed
+PASS legacy definitions normalize without deletion metadata
+PASS count custom includes moved extras and deduplicates same underlying row
+PASS shared count limited to team
+PASS custom deletion retains metadata and original value, retires key
+PASS restore reuses original key and data
+PASS new same-name column gets fresh blank key
+PASS same-name restore collision rejected
+PASS fixed key cannot be restored or purged via builder
+PASS shared deletion propagates to every table of team
+PASS shared restore reuses key and data
+PASS shared restore blocked by active custom label
+PASS all three admin roles allowed within scope, worker roles and wrong team denied
+PASS reset active permissions preserves deleted hidden setting on restore
+PASS deleted history hidden from agents and super agents, admin can see recoverable event
+PASS export opt-in adds correct deleted values and headers, default excludes
+PASS purge intent disallows restore and export
+PASS failure writing durable intent never starts purge
+PASS failure during purge leaves pending marker; no finalization
+PASS failure finalizing after committed purge leaves recoverable pending intent; retry is idempotent
+PASS purge removes exact owner values from all relevant rows and redacts old/new history
+PASS shared purge scoped to team, history redacted only for shared key
+21 stage 13 checks passed
+
+PASS director: permitted same-team query
+PASS director: role-scoped foreign table query
+PASS branchAdmin: permitted same-team query
+PASS branchAdmin: role-scoped foreign table query
+PASS teamAdmin: permitted same-team query
+PASS teamAdmin: role-scoped foreign table query
+PASS superAgent: permitted same-team query
+PASS superAgent: role-scoped foreign table query
+PASS agent: permitted same-team query
+PASS agent: role-scoped foreign table query
+PASS signed out and unknown roles denied
+PASS team worker denied even with stale visible-team list
+PASS all-hidden table denied
+PASS hidden column excluded from actual grid search and copy projection
+PASS choice/date/dataset filters and page bounds
+PASS selection uses IDs across pages, no mutation of prior set
+PASS agent edits allowed column with deterministic audit metadata
+PASS no-op edit writes no event
+PASS read-only hidden system and nonexistent columns denied
+PASS wrong row membership and cross-team row denied
+PASS custom column edit applies only to correct dataset owner
+PASS director: admin-only bulk and import
+PASS branchAdmin: admin-only bulk and import
+PASS teamAdmin: admin-only bulk and import
+PASS superAgent: admin-only bulk and import
+PASS agent: admin-only bulk and import
+PASS bulk changes, unchanged, and dataset-specific skip counts
+PASS import preserves text phones, manual assignment, own extras, ignores stale fields
+PASS transfer copy preserves dataset; move preserves extras; any agent can transfer
+PASS transfer rejects dataset, foreign team and current table destinations
+PASS history scoped and filtered, including heading and deleted column values
+PASS export mirrors filters and preserves leading zeros; agent export denied
+PASS Stage 13 deleted export opt-in and pending purge exclusion preserved
+PASS guard rejects all affected rows without any write or event
+PASS storage errors typed; no success notification on failed commit
+PASS commit notification is post-write, unsubscribe works, listener failure isolated
+PASS rapid same-instance edits preserve previous committed cell
+PASS real IndexedDB adapter atomically stores rows/history, returns authorized query
+PASS queued mutation resolves fresh context before execution
+PASS IndexedDB synchronous invalid event aborts queued row write
+40 stage 14 checks passed
+85 JS/JSX parsed, 0 errors
+
+Total: 2,741 existing checks + 40 Stage 14 checks = 2,781 passed.
+No final unit-suite failures. Initial new test fixture matched multiple phone substrings; corrected the fixture and reran the full suite.
+Browser tests and Next.js build not executed: missing root manifest and dependencies/fixtures. Syntax/import checks are not browser acceptance.

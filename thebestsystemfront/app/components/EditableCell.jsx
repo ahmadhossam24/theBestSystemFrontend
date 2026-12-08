@@ -1,34 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import {useCellDraft} from "./workspace/useCellDraft.js";
 
 /**
  * type: "text" | "select" | "date"
  * options: array of strings, required for type="select"
  */
 export default function EditableCell({ value, type = "text", options = [], onSave, placeholder = "—" }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value ?? "");
-  const inputRef = useRef(null);
-
-  useEffect(() => setDraft(value ?? ""), [value]);
-
-  useEffect(() => {
-    if (editing && inputRef.current) {
-      inputRef.current.focus();
-      if (inputRef.current.select) inputRef.current.select();
-    }
-  }, [editing]);
-
-  const commit = () => {
-    setEditing(false);
-    if (draft !== value) onSave(draft);
-  };
-
-  const cancel = () => {
-    setDraft(value ?? "");
-    setEditing(false);
-  };
+  const {editing,setEditing,draft,setDraft,inputRef,commit,cancel}=useCellDraft(value,onSave);
 
   if (!editing) {
     return (
