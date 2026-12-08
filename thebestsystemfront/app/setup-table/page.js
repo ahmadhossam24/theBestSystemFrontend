@@ -6,6 +6,8 @@ import { useTables } from "./hooks/useTables";
 import TableFormModal from "./components/TableFormModal";
 import DefaultColumnsModal from "./components/DefaultColumnsModal";
 import { countRowsForTable } from "../lib/data/db";
+import { canManageColumnScope } from "./lib/columnLifecycle";
+import { getOrgService } from "../lib/org/orgClient";
 import { useSession } from "../lib/org/session.js";
 import { useScope } from "../lib/org/scope.js";
 
@@ -29,48 +31,49 @@ export default function SetupTablePage() {
   const [modal, setModal] = useState(null); // null | { kind: "table", table } | { kind: "defaults" }
   const [expandedId, setExpandedId] = useState(null);
 
+  const assertColumnAccess = async () => {
+    if (!canManageColumnScope(user, teams, team?.id)) throw new Error("Not authorized.");
+    const svc = getOrgService();
+    const [actor, accessible] = await Promise.all([svc.getUser(user.id), svc.listTeams(user.id)]);
+    if (!actor || !accessible.ok || !canManageColumnScope(actor, accessible.value, team.id)) throw new Error("Your access changed. Reopen Setup tables.");
+  };
+
   // A table that still holds rows can't be deleted — the rows would be orphaned.
   const handleDelete = async (t) => {
     let rowCount = 0;
-    try {
-      rowCount = await countRowsForTable(t.id);
-    } catch {
-      // storage unavailable: nothing could have been saved, so allow it
-    }
+    try { await assertColumnAccess(); rowCount = await countRowsForTable(t.id); }
+    catch (e) { window.alert(e.message || "Cannot verify table is empty."); return; }
+    if (t.deletedColumns?.length) { window.alert("Restore or permanently delete saved deleted columns before removing this table."); return; }
     if (rowCount > 0) {
       window.alert(`"${t.name}" still contains ${rowCount.toLocaleString()} row(s), so it can't be deleted.`);
       return;
     }
     if (window.confirm(`Delete table "${t.name}"? This removes its setup from local storage.`)) {
-      deleteTable(t.id);
+      try { deleteTable(t.id); } catch (e) { window.alert(e.message); }
     }
   };
 
   // Switching general <-> dataset would break where its rows appear, so it's blocked while rows exist.
   const handleSaveTable = async (draft, editingId) => {
+    await assertColumnAccess();
     const existing = editingId ? tables.find((t) => t.id === editingId) : null;
     if (existing && existing.tableType !== draft.tableType) {
       let rowCount = 0;
       try {
         rowCount = await countRowsForTable(existing.id);
-      } catch {}
+      } catch (e) { throw new Error("Cannot verify table is empty: " + e.message); }
       if (rowCount > 0) {
         window.alert(`"${existing.name}" still contains ${rowCount.toLocaleString()} row(s), so its type can't be changed.`);
         return;
       }
     }
-    saveTable(draft, editingId);
+    await saveTable(draft, editingId);
     setModal(null);
   };
 
-  const handleSaveGlobals = (draftCols) => {
-    const kept = new Set(draftCols.map((c) => c.key).filter(Boolean));
-    const removed = globals.columns.filter((c) => !kept.has(c.key));
-    if (removed.length > 0 && tables.length > 0) {
-      const names = removed.map((c) => `"${c.label}"`).join(", ");
-      if (!window.confirm(`Deleting ${names} removes it from all ${tables.length} table(s). Continue?`)) return;
-    }
-    saveGlobalColumns(draftCols);
+  const handleSaveGlobals = async (draftCols, purgeKeys, snapshot) => {
+    await assertColumnAccess();
+    await saveGlobalColumns(draftCols, purgeKeys, snapshot);
     setModal(null);
   };
 
@@ -92,14 +95,14 @@ export default function SetupTablePage() {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={() => setModal({ kind: "defaults" })}
+            onClick={() => setModal({ kind: "defaults", teamId: team.id })}
             disabled={!team}
             className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
           >
             Default columns{globals.columns.length > 0 && ` (${globals.columns.length})`}
           </button>
           <button
-            onClick={() => setModal({ kind: "table", table: null })}
+            onClick={() => setModal({ kind: "table", table: null, teamId: team.id })}
             disabled={!team}
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40"
           >
@@ -154,7 +157,7 @@ export default function SetupTablePage() {
                         </Link>
                         <button
                           title="Edit"
-                          onClick={() => setModal({ kind: "table", table: t })}
+                          onClick={() => setModal({ kind: "table", table: t, teamId: team.id })}
                           className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:bg-blue-50 hover:text-blue-700"
                         >
                           ✎
@@ -204,7 +207,7 @@ export default function SetupTablePage() {
         </table>
       </div>
 
-      {modal?.kind === "table" && (
+      {modal?.kind === "table" && modal.teamId === team?.id && (
         <TableFormModal
           table={modal.table}
           allTables={tables}
@@ -214,7 +217,7 @@ export default function SetupTablePage() {
         />
       )}
 
-      {modal?.kind === "defaults" && (
+      {modal?.kind === "defaults" && modal.teamId === team?.id && (
         <DefaultColumnsModal
           globals={globals}
           allTables={tables}

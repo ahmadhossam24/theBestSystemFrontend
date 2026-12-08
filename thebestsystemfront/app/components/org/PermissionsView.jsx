@@ -121,7 +121,7 @@ export default function PermissionsView({ actor }) {
               Apply this table to all agents
             </button>
             {agent && (
-              <button className={btnGhost} data-testid="reset-agent" disabled={!own} onClick={() => update((p) => resetAgentTable(p, subject, tableId))}>
+              <button className={btnGhost} data-testid="reset-agent" disabled={!own} onClick={() => update((p) => resetAgentTable(p, subject, tableId, columns.map(c => c.cellId)))}>
                 Reset to team default
               </button>
             )}

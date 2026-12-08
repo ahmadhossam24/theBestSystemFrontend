@@ -6,17 +6,18 @@ import { useScope } from "../../lib/org/scope.js";
 import { useTables } from "../../setup-table/hooks/useTables";
 import { countRowsForTable, getRowsForTable } from "../../lib/data/db";
 import { resolveColumns, getCellValue } from "../../lib/data/rowModel";
-import { tableToAoa, downloadWorkbook, safeFileName, stampForFile } from "../../lib/data/xlsxExport.js";
+import { tableToAoa, downloadWorkbook, safeFileName, stampForFile, exportColumns } from "../../lib/data/xlsxExport.js";
 import { btnPrimary, Notice } from "./ui.jsx";
 
 export default function ExportView({ actor }) {
   const { teams, scope } = useScope(actor);
   const team = teams.find((t) => t.id === scope.teamId);
-  const { tables: allTables, loaded } = useTables(); // every team; filtered to the visible teams below
+  const { tables: allTables, globalsByTeam, loaded } = useTables(); // every team; filtered to the visible teams below
   const myTables = useMemo(() => allTables.filter((t) => teams.some((x) => x.id === t.teamId)), [allTables, teams]);
   const teamTables = useMemo(() => myTables.filter((t) => t.teamId === scope.teamId), [myTables, scope.teamId]);
   const [counts, setCounts] = useState({});
   const [picked, setPicked] = useState(new Set());
+  const [includeDeleted, setIncludeDeleted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
 
@@ -35,7 +36,7 @@ export default function ExportView({ actor }) {
 
   const sheetFor = async (t, prefix) => {
     const same = allTables.filter((x) => x.teamId === t.teamId);
-    const cols = resolveColumns(t, same, null);
+    const cols = exportColumns(resolveColumns(t, same, null), t, same, globalsByTeam, includeDeleted);
     const rows = await getRowsForTable(t);
     return { name: prefix ? `${prefix} - ${t.name}` : t.name, aoa: tableToAoa(cols, rows, (row, c) => getCellValue(row, c, same)), rows: rows.length };
   };
@@ -44,6 +45,7 @@ export default function ExportView({ actor }) {
     aoa: [
       ["Exported by", actor.displayName],
       ["Exported on", new Date().toLocaleString()],
+      ["Include deleted columns", includeDeleted ? "Yes" : "No"],
       [],
       ["Team", "Branch", "Table", "Type", "Rows"],
       ...list.map((x) => [x.team, x.branch, x.table, x.type, x.rows]),
@@ -100,6 +102,7 @@ export default function ExportView({ actor }) {
           ))}
         </ul>
       )}
+      <label className="mt-4 flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={includeDeleted} disabled={busy} onChange={e => setIncludeDeleted(e.target.checked)} /> Include deleted columns</label>
       <div className="mt-4 flex flex-wrap gap-2">
         <button className={btnPrimary} data-testid="export-team" disabled={busy || picked.size === 0} onClick={() => run("team")}>
           {busy ? "Exporting…" : `Export ${team.name}`}

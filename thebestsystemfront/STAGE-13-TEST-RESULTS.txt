@@ -1,0 +1,39 @@
+=== perm.test.mjs
+2322 checks passed, 0 failed
+=== service.test.mjs
+memory: 130 passed, 0 failed
+indexeddb: 130 passed, 0 failed
+
+268 passed, 0 failed
+=== seed.test.mjs
+17 passed, 0 failed
+=== routes.test.mjs
+59 passed, 0 failed
+=== perms.data.test.mjs
+39 passed, 0 failed
+=== export.test.mjs
+15 passed, 0 failed
+PASS legacy definitions normalize without deletion metadata
+PASS count custom includes moved extras and deduplicates same underlying row
+PASS shared count limited to team
+PASS custom deletion retains metadata and original value, retires key
+PASS restore reuses original key and data
+PASS new same-name column gets fresh blank key
+PASS same-name restore collision rejected
+PASS fixed key cannot be restored or purged via builder
+PASS shared deletion propagates to every table of team
+PASS shared restore reuses key and data
+PASS shared restore blocked by active custom label
+PASS all three admin roles allowed within scope, worker roles and wrong team denied
+PASS reset active permissions preserves deleted hidden setting on restore
+PASS deleted history hidden from agents and super agents, admin can see recoverable event
+PASS export opt-in adds correct deleted values and headers, default excludes
+PASS purge intent disallows restore and export
+PASS failure writing durable intent never starts purge
+PASS failure during purge leaves pending marker; no finalization
+PASS failure finalizing after committed purge leaves recoverable pending intent; retry is idempotent
+PASS purge removes exact owner values from all relevant rows and redacts old/new history
+PASS shared purge scoped to team, history redacted only for shared key
+21 stage 13 checks passed
+
+Syntax parse: 73 source files, 0 syntax diagnostics (TypeScript parser; not Next build).

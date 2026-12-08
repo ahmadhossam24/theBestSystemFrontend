@@ -77,6 +77,7 @@ export function makeUploadEvent({ rowId, by, table, note = "", at }) {
 const q = (v) => (v === "" || v === null || v === undefined ? "empty" : `"${v}"`);
 
 export function describeEvent(e) {
+  if (e.redacted && (e.type === "edit" || e.type === "bulk-edit")) return `${e.by} changed ${e.columnLabel} (values permanently removed)`;
   switch (e.type) {
     case "upload":
       return `${e.by} added this row${e.note ? ` (${e.note})` : ""}`;

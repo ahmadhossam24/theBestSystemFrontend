@@ -85,7 +85,7 @@ export function getFixedColumns(tableType) {
 const ALL_FIXED = [...FIXED_COLUMNS, ...GENERAL_ONLY_COLUMNS];
 const FIXED_KEYS = new Set(ALL_FIXED.map((c) => c.key));
 
-export const EMPTY_GLOBALS = { columns: [], retiredKeys: [] };
+export const EMPTY_GLOBALS = { columns: [], retiredKeys: [], deletedColumns: [] };
 
 let uidCounter = 0;
 export const newUid = () => `c${Date.now().toString(36)}_${uidCounter++}`;
@@ -118,6 +118,34 @@ function cleanColumn(c, origin) {
   };
 }
 
+// Retired keys remain reserved forever, including after restoration or purge.
+export function deletedColumnsOf(raw, origin, active = []) {
+  const seen = new Set([...FIXED_KEYS, ...active.map(c => c.key)]);
+  return (Array.isArray(raw?.deletedColumns) ? raw.deletedColumns : []).flatMap(c => {
+    if (!c?.key || seen.has(c.key)) return [];
+    seen.add(c.key);
+    return [{ ...cleanColumn(c, origin), deletedAt: c.deletedAt || null, ...(c.purging ? { purging: true } : {}) }];
+  });
+}
+
+// Draft keys may only refer to existing active or recoverable definitions.
+function planLifecycle(existing, active, draft, origin, purgeKeys = []) {
+  const deleted = deletedColumnsOf(existing, origin, active);
+  const allowed = new Set([...active, ...deleted.filter(c => !c.purging)].map(c => c.key));
+  const kept = new Set();
+  for (const c of draft) if (c.key) {
+    if (!allowed.has(c.key) || kept.has(c.key)) throw new Error("Invalid or stale column key. Reopen the form.");
+    kept.add(c.key);
+  }
+  const retired = new Set(existing?.retiredKeys || []);
+  const now = new Date().toISOString();
+  const next = [...deleted.filter(c => !kept.has(c.key)), ...active.filter(c => !kept.has(c.key)).map(c => ({ ...cleanColumn(c, origin), deletedAt: now }))];
+  const requested = new Set(purgeKeys);
+  for (const key of requested) if (!deleted.some(c => c.key === key) || kept.has(key)) throw new Error("Only saved deleted columns can be permanently deleted.");
+  for (const c of next) retired.add(c.key);
+  return { retired, deletedColumns: next.map(c => requested.has(c.key) ? { ...c, purging: true } : c) };
+}
+
 // ----------------------------- normalizing --------------------------------
 
 export function normalizeGlobals(raw) {
@@ -128,7 +156,8 @@ export function normalizeGlobals(raw) {
     seen.add(c.key);
     columns.push(cleanColumn(c, "global"));
   });
-  return { columns, retiredKeys: Array.isArray(raw?.retiredKeys) ? raw.retiredKeys.map(String) : [] };
+  const deletedColumns = deletedColumnsOf(raw, "global", columns);
+  return { columns, deletedColumns, retiredKeys: [...new Set([...(Array.isArray(raw?.retiredKeys) ? raw.retiredKeys.map(String) : []), ...deletedColumns.map(c => c.key)])] };
 }
 
 // Rebuilds the complete column list from the CURRENT definitions, so changing
@@ -141,6 +170,7 @@ export function normalizeTable(t, globals = EMPTY_GLOBALS) {
     .filter((c) => isCustom(c) && !FIXED_KEYS.has(c.key) && !globalKeys.has(c.key))
     .map((c) => cleanColumn(c, "custom"));
 
+  const deletedColumns = deletedColumnsOf(t, "custom", custom);
   const tableType = t?.tableType === "dataset" ? "dataset" : "general";
   const now = new Date().toISOString();
   return {
@@ -149,7 +179,8 @@ export function normalizeTable(t, globals = EMPTY_GLOBALS) {
     name: String(t?.name ?? "").trim(),
     tableType,
     columns: [...getFixedColumns(tableType), ...globals.columns.map((c) => ({ ...c, options: [...c.options] })), ...custom],
-    retiredKeys: Array.isArray(t?.retiredKeys) ? t.retiredKeys.map(String) : [],
+    deletedColumns,
+    retiredKeys: [...new Set([...(Array.isArray(t?.retiredKeys) ? t.retiredKeys.map(String) : []), ...deletedColumns.map(c => c.key)])],
     createdAt: t?.createdAt || now,
     updatedAt: t?.updatedAt || now,
   };
@@ -234,13 +265,8 @@ export function validateGlobalDraft(cols, allTables) {
 export function buildTable(draft, existing, globals = EMPTY_GLOBALS, teamId = null) {
   const now = new Date().toISOString();
 
-  // A deleted column's key goes into `retiredKeys` and is never handed out
-  // again, so a new column can't silently inherit the old column's stored data.
-  const keptKeys = new Set(draft.customColumns.map((c) => c.key).filter(Boolean));
-  const retired = new Set(existing?.retiredKeys || []);
-  (existing?.columns || []).forEach((c) => {
-    if (c.origin === "custom" && !keptKeys.has(c.key)) retired.add(c.key);
-  });
+  const keptKeys = new Set(draft.customColumns.map(c => c.key).filter(Boolean));
+  const { retired, deletedColumns } = planLifecycle(existing, (existing?.columns || []).filter(c => c.origin === "custom"), draft.customColumns, "custom", draft.purgeKeys);
 
   const taken = new Set([
     ...FIXED_KEYS,
@@ -263,6 +289,7 @@ export function buildTable(draft, existing, globals = EMPTY_GLOBALS, teamId = nu
     tableType: draft.tableType,
     columns: [...getFixedColumns(draft.tableType), ...globals.columns.map((c) => ({ ...c, options: [...c.options] })), ...custom],
     retiredKeys: [...retired],
+    deletedColumns,
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   };
@@ -271,12 +298,9 @@ export function buildTable(draft, existing, globals = EMPTY_GLOBALS, teamId = nu
 // Turns a (validated) list of shared-column drafts into the new globals record.
 // A new key must be unused by ANY table too (including their retired keys),
 // otherwise it could pick up stale data stored under that key.
-export function buildGlobals(draftCols, existing, allTables) {
-  const keptKeys = new Set(draftCols.map((c) => c.key).filter(Boolean));
-  const retired = new Set(existing.retiredKeys);
-  existing.columns.forEach((c) => {
-    if (!keptKeys.has(c.key)) retired.add(c.key);
-  });
+export function buildGlobals(draftCols, existing, allTables, purgeKeys = []) {
+  const keptKeys = new Set(draftCols.map(c => c.key).filter(Boolean));
+  const { retired, deletedColumns } = planLifecycle(existing, existing.columns, draftCols, "global", purgeKeys);
 
   const taken = new Set([...FIXED_KEYS, ...retired, ...keptKeys]);
   allTables.forEach((t) => {
@@ -290,5 +314,5 @@ export function buildGlobals(draftCols, existing, allTables) {
     return cleanColumn({ ...c, key }, "global");
   });
 
-  return { columns, retiredKeys: [...retired] };
+  return { columns, retiredKeys: [...retired], deletedColumns };
 }

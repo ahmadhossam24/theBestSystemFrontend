@@ -13,10 +13,18 @@ const inputCls =
  * columns: [{ _uid, key, label, type, options }]
  * errors:  { [_uid]: string }   (only shown when showErrors is true)
  */
-export default function ColumnListEditor({ columns, onChange, errors = {}, showErrors = false, title, emptyText }) {
+export default function ColumnListEditor({ columns, onChange, errors = {}, showErrors = false, title, emptyText, counts = {} }) {
   const setColumn = (uid, patch) => onChange(columns.map((c) => (c._uid === uid ? { ...c, ...patch } : c)));
   const add = () => onChange([...columns, { _uid: newUid(), key: null, label: "", type: "text", options: [] }]);
-  const remove = (uid) => onChange(columns.filter((c) => c._uid !== uid));
+  const remove = (uid) => {
+    const c = columns.find(x => x._uid === uid);
+    if (c.key) {
+      const count = counts?.[c.key];
+      if (count === undefined) { window.alert("Wait for the value count before deleting this column."); return; }
+      if (!window.confirm(`Delete "${c.label}"? ${count.toLocaleString()} rows have a value. The column will be hidden and can be restored.`)) return;
+    }
+    onChange(columns.filter((c) => c._uid !== uid));
+  };
 
   return (
     <div>

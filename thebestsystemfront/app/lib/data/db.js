@@ -170,3 +170,48 @@ export async function renameAssignee(oldName, newName) {
     tx.onabort = () => reject(tx.error);
   });
 }
+
+// Column storage follows ownership, not the table a row currently appears in.
+// For custom columns this includes extras left behind after a general transfer.
+// For shared columns the supplied table IDs must be the complete scoped team.
+const owns = (o, key) => Object.prototype.hasOwnProperty.call(o || {}, key);
+export function columnValuesBag(row, spec, tableIds) {
+  if (!tableIds.includes(row.datasetTableId) && !tableIds.includes(row.generalTableId)) return null;
+  return spec.ownerTableId ? (tableIds.includes(spec.ownerTableId) ? row.extras?.[spec.ownerTableId] : null) : row.values;
+}
+export async function countColumnValues(tableIds, specs) {
+  const db = await openDb();
+  const rows = await wrap(db.transaction('rows', 'readonly').objectStore('rows').getAll());
+  return Object.fromEntries(specs.map(s => [s.key, rows.filter(r => {
+    const bag = columnValuesBag(r, s, tableIds);
+    return owns(bag, s.key) && bag[s.key] !== '' && bag[s.key] != null;
+  }).length]));
+}
+
+// One atomic transaction removes stored values AND redacts historical old/new values.
+// Event metadata remains for accountability. Re-running is safe after interruption.
+export async function purgeColumnValues(tableIds, specs) {
+  if (!specs.length) return;
+  const db = await openDb();
+  const tx = db.transaction(['rows', 'history'], 'readwrite');
+  const done = txDone(tx);
+  const rows = tx.objectStore('rows');
+  const history = tx.objectStore('history');
+  const [records, events] = await Promise.all([wrap(rows.getAll()), wrap(history.getAll())]);
+  const ids = new Set(records.filter(r => tableIds.includes(r.datasetTableId) || tableIds.includes(r.generalTableId)).map(r => r.id));
+  for (const row of records) {
+    let changed = false;
+    for (const s of specs) {
+      const bag = columnValuesBag(row, s, tableIds);
+      if (owns(bag, s.key)) { delete bag[s.key]; changed = true; }
+    }
+    if (changed) rows.put(row);
+  }
+  for (const e of events) {
+    if (!ids.has(e.rowId) || !['edit', 'bulk-edit'].includes(e.type)) continue;
+    if (specs.some(s => s.key === e.columnKey && (s.ownerTableId || null) === (e.ownerTableId || null))) {
+      delete e.from; delete e.to; e.redacted = true; history.put(e);
+    }
+  }
+  await done;
+}

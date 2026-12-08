@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import ColumnListEditor from "./ColumnListEditor";
+import DeletedColumns, { useColumnCounts, resolveSameNames } from "./DeletedColumns";
 import { TABLE_TYPES, getFixedColumns, newUid, validateDraft } from "../lib/tableSchema";
 
 const inputCls =
@@ -22,15 +23,23 @@ function toDraft(table) {
 export default function TableFormModal({ table, allTables, globals, onClose, onSave }) {
   const [draft, setDraft] = useState(() => toDraft(table));
   const [showErrors, setShowErrors] = useState(false);
-
+  const [purgeKeys, setPurgeKeys] = useState([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [snapshot] = useState(() => table ? JSON.stringify(table) : undefined);
+  const deleted = table?.deletedColumns || [];
+  const source = useMemo(() => [...(table?.columns || []).filter(c => c.origin === "custom"), ...(table?.deletedColumns || [])], [table]);
+  const { counts, error: countError } = useColumnCounts(allTables, table?.id, source);
   const { valid, errors } = validateDraft(draft, allTables, table?.id, globals);
-
-  const submit = () => {
-    if (!valid) {
-      setShowErrors(true);
-      return;
-    }
-    onSave(draft, table?.id ?? null);
+  const submit = async () => {
+    if (!valid) { setShowErrors(true); return; }
+    setBusy(true); setError("");
+    try {
+      const next = { ...draft, customColumns: resolveSameNames(draft.customColumns, deleted, purgeKeys), purgeKeys, schemaSnapshot: snapshot };
+      if (!validateDraft(next, allTables, table?.id, globals).valid) throw new Error("Restored column is invalid or conflicts with another column.");
+      await onSave(next, table?.id ?? null);
+    } catch (e) { setError(e.message || "Save failed. Reopen the form to retry pending purge."); }
+    finally { setBusy(false); }
   };
 
   return (
@@ -38,7 +47,7 @@ export default function TableFormModal({ table, allTables, globals, onClose, onS
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4">
           <h2 className="text-lg font-semibold text-slate-800">{table ? `Edit "${table.name}"` : "Add table"}</h2>
-          <button onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100">
+          <button disabled={busy} onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100">
             ✕
           </button>
         </div>
@@ -110,16 +119,19 @@ export default function TableFormModal({ table, allTables, globals, onClose, onS
               columns={draft.customColumns}
               errors={errors.columns}
               showErrors={showErrors}
+              counts={counts}
               onChange={(customColumns) => setDraft((d) => ({ ...d, customColumns }))}
             />
           </div>
+          <DeletedColumns deleted={deleted} columns={draft.customColumns} onChange={customColumns => setDraft(d => ({ ...d, customColumns }))} purgeKeys={purgeKeys} setPurgeKeys={setPurgeKeys} counts={counts} countError={countError} />
+          {error && <p role="alert" className="mt-3 text-sm text-red-600">{error} Close and reopen the form if a purge is pending.</p>}
         </div>
 
         <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-4">
-          <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">
+          <button disabled={busy} onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100">
             Cancel
           </button>
-          <button onClick={submit} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
+          <button disabled={busy} onClick={submit} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">
             {table ? "Save changes" : "Create table"}
           </button>
         </div>

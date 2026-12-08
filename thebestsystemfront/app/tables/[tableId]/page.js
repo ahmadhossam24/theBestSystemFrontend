@@ -11,7 +11,7 @@ import { makeEditEvent } from "../../lib/data/history";
 import { bulkColumns, planBulkEdit } from "../../lib/data/bulk";
 import { planTransfer, transferTargets } from "../../lib/data/transfer";
 import { useSession } from "../../lib/org/session.js";
-import { tableToAoa, downloadWorkbook, safeFileName, stampForFile } from "../../lib/data/xlsxExport.js";
+import { tableToAoa, downloadWorkbook, safeFileName, stampForFile, exportColumns } from "../../lib/data/xlsxExport.js";
 import { useScope } from "../../lib/org/scope.js";
 import { tableCaps, canReachTeam } from "../../lib/data/dataRules";
 import { usePerms } from "../../lib/data/permStore";
@@ -37,7 +37,7 @@ const inputCls =
 
 export default function TablePage() {
   const { tableId } = useParams();
-  const { tables: everyTable, loaded } = useTables(); // all teams: looked up by id, access checked below
+  const { tables: everyTable, globalsByTeam, loaded } = useTables(); // all teams: looked up by id, access checked below
   const { user } = useSession();
   const { teams, ready: teamsReady } = useScope(user);
   const found = useMemo(() => everyTable.find((t) => t.id === tableId), [everyTable, tableId]);
@@ -54,7 +54,7 @@ export default function TablePage() {
   const userName = user?.displayName || "";
   const agents = useTeamAgents(user?.id, table?.teamId);
 
-  const { rows, setRows, loading, error, reload } = useTableRows(table);
+  const { rows, setRows, loading, error, reload } = useTableRows(table, JSON.stringify([globalsByTeam[table?.teamId]?.deletedColumns, tables.map(t => [t.id, t.deletedColumns]) ]));
 
   const [datasetFilter, setDatasetFilter] = useState(""); // "" = all, NO_DATASET, or a dataset table id
   const [search, setSearch] = useState("");
@@ -138,7 +138,7 @@ export default function TablePage() {
   // Update the screen immediately, then save row + history event together.
   // If saving fails, re-read from the database so the screen shows the truth.
   const editCell = async (row, col, value) => {
-    if (!canEditCol(col)) return;
+    if (loading || !canEditCol(col) || !columns.some(c => c.cellId === col.cellId)) return;
     const old = getCellValue(row, col, tables);
     if (String(old) === String(value)) return;
     const next = applyCellEdit(row, col, value);
@@ -229,14 +229,17 @@ export default function TablePage() {
   const targets = useMemo(() => (table ? transferTargets(tables, table) : []), [tables, table]);
 
   // Admins: download exactly what the grid shows now (search, filters, dataset type, visible columns).
+  const [includeDeleted, setIncludeDeleted] = useState(false);
+  useEffect(() => setIncludeDeleted(false), [tableId]);
   const [exporting, setExporting] = useState(false);
   const exportView = async () => {
     if (!caps.export) return;
     setExporting(true);
     try {
-      const aoa = tableToAoa(columns, visibleRows, (row, c) => getCellValue(row, c, tables));
+      const exportCols = exportColumns(columns, table, tables, globalsByTeam, includeDeleted, datasetFilter);
+      const aoa = tableToAoa(exportCols, visibleRows, (row, c) => getCellValue(row, c, tables));
       await downloadWorkbook([{ name: table.name, aoa }], `${safeFileName(`${team?.name || "team"}-${table.name}`)}-${stampForFile()}.xlsx`);
-    } finally {
+    } catch (e) { setActionError(`Export failed: ${e.message}`); } finally {
       setExporting(false);
     }
   };
@@ -325,6 +328,7 @@ export default function TablePage() {
               {visibleRows.length.toLocaleString()} of {rows.length.toLocaleString()} rows
             </span>
           </div>
+          {caps.export && <label className="flex items-center gap-2 text-xs text-slate-600"><input type="checkbox" checked={includeDeleted} disabled={exporting} onChange={e => setIncludeDeleted(e.target.checked)} /> Include deleted columns</label>}
           <span className="text-xs text-slate-400" data-testid="table-team">
             Team: {team?.name || "—"}
             {user.role === "agent" ? " · what you can see and edit is set by an admin" : ""}

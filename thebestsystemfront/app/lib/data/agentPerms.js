@@ -96,9 +96,14 @@ export function setModes(perms, subject, tableId, entries) {
 }
 
 // Back to "follow the team default" for one table.
-export function resetAgentTable(perms, userId, tableId) {
+export function resetAgentTable(perms, userId, tableId, activeCellIds) {
   const next = clone(perms);
-  if (next.agents[userId]) delete next.agents[userId][tableId];
+  if (next.agents[userId]) {
+    if (activeCellIds) {
+      const bucket = next.agents[userId][tableId] || {};
+      for (const key of activeCellIds) delete bucket[key];
+    } else delete next.agents[userId][tableId];
+  }
   return normalizePerms(next);
 }
 
@@ -119,4 +124,19 @@ export function applyToAll(perms, agentIds, tableId, entries) {
   const replaced = countReplaced(perms, agentIds, tableId, entries);
   for (const id of agentIds) next = setModes(next, { kind: "agent", userId: id }, tableId, entries);
   return { perms: next, replaced };
+}
+
+// A deleted or purged column must not be exposed through row history to workers.
+// Use the historical owner for custom fields; shared fields use the viewed table.
+export function lifecycleEventVisibleTo(perms, user, table, tables, globals, ev) {
+  if (!user || !table) return false;
+  if (!['edit', 'bulk-edit'].includes(ev.type)) return true;
+  const owner = ev.ownerTableId ? tables.find(t => t.id === ev.ownerTableId && t.teamId === table.teamId) : table;
+  const active = owner?.columns.some(c => c.key === ev.columnKey && (ev.ownerTableId ? c.origin === 'custom' : c.origin !== 'custom'));
+  const deleted = ev.ownerTableId ? owner?.deletedColumns : globals?.deletedColumns;
+  if (deleted?.some(c => c.key === ev.columnKey && c.purging)) return false;
+  const admin = ['director', 'branchAdmin', 'teamAdmin'].includes(user.role);
+  if (!active && !admin) return false;
+  // Shared permissions are scoped to the viewing table and the originating table.
+  return eventVisibleTo(perms, user, table.id, ev) && eventVisibleTo(perms, user, ev.tableId || table.id, ev);
 }

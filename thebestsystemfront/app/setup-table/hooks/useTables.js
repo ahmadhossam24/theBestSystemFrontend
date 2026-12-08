@@ -9,7 +9,11 @@ import {
   normalizeTable,
   buildTable,
   buildGlobals,
+  validateDraft, validateGlobalDraft,
 } from "../lib/tableSchema";
+
+import { commitColumnLifecycle } from "../lib/columnLifecycle";
+import { purgeColumnValues } from "../../lib/data/db";
 
 const CHANGED_EVENT = "setup-tables-changed"; // same-tab "tables were saved" signal
 
@@ -23,11 +27,7 @@ function readJson(key) {
 }
 
 function writeJson(key, value) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // storage full / blocked — nothing sensible to do in the UI yet
-  }
+  localStorage.setItem(key, JSON.stringify(value));
 }
 
 // Reads both keys and rebuilds every table against ITS TEAM's current default columns.
@@ -65,9 +65,6 @@ export function useTables(teamId) {
     ref.current = initial;
     setState(initial);
     setLoaded(true);
-    if (localStorage.getItem(STORAGE_KEY) && JSON.stringify(readJson(STORAGE_KEY)) !== JSON.stringify(initial.tables)) {
-      writeJson(STORAGE_KEY, initial.tables);
-    }
   }, []);
 
   // Keep other open tabs ("storage") and other components in THIS tab (e.g. the sidebar) in sync.
@@ -88,55 +85,65 @@ export function useTables(teamId) {
     };
   }, []);
 
-  const commit = useCallback((next) => {
+  // Each schema mutation writes just ONE authoritative key. Global changes are
+  // derived on read, so no second localStorage write can partially fail.
+  const commit = useCallback((key, value) => {
+    writeJson(key, value);
+    const next = readAll();
     ref.current = next;
-    writeJson(GLOBAL_STORAGE_KEY, { byTeam: next.globalsByTeam });
-    writeJson(STORAGE_KEY, next.tables);
     setState(next);
     window.dispatchEvent(new Event(CHANGED_EVENT));
   }, []);
 
   const globalsOf = (cur, id) => cur.globalsByTeam[id] || EMPTY_GLOBALS;
 
-  // editingId = null -> add (to `teamId`); otherwise update that table. A table never changes team.
-  const saveTable = useCallback(
-    (draft, editingId) => {
-      if (!teamId && !editingId) return;
-      const cur = ref.current;
-      if (editingId) {
-        const existing = cur.tables.find((t) => t.id === editingId);
-        if (!existing) return;
-        const updated = buildTable(draft, existing, globalsOf(cur, existing.teamId), existing.teamId);
-        commit({ ...cur, tables: cur.tables.map((t) => (t.id === editingId ? updated : t)) });
-      } else {
-        commit({ ...cur, tables: [...cur.tables, buildTable(draft, null, globalsOf(cur, teamId), teamId)] });
-      }
-    },
-    [commit, teamId]
-  );
+  const saveTable = useCallback(async (draft, editingId) => {
+    if (!teamId) throw new Error("Choose a team first.");
+    const cur = readAll();
+    const mine = cur.tables.filter(t => t.teamId === teamId);
+    const existing = editingId ? mine.find(t => t.id === editingId) : null;
+    if (editingId && !existing) throw new Error("Table is outside your current scope or no longer exists.");
+    if (existing && draft.schemaSnapshot !== undefined && draft.schemaSnapshot !== JSON.stringify(existing)) throw new Error("Table changed. Close and reopen the form.");
+    const globals = globalsOf(cur, teamId);
+    if (!validateDraft(draft, mine, editingId, globals).valid) throw new Error("Invalid table or column names. Reopen the form.");
+    const updated = buildTable(draft, existing, globals, teamId);
+    const pending = updated.deletedColumns.filter(c => c.purging);
+    const next = existing ? cur.tables.map(t => t.id === editingId ? updated : t) : [...cur.tables, updated];
+    await commitColumnLifecycle({ pending,
+      persistIntent: () => commit(STORAGE_KEY, next),
+      purge: cols => purgeColumnValues(mine.map(t => t.id), cols.map(c => ({ key: c.key, ownerTableId: updated.id }))),
+      finalize: cols => {
+        const fresh = readAll();
+        commit(STORAGE_KEY, fresh.tables.map(t => t.id === updated.id ? { ...t, deletedColumns: t.deletedColumns.filter(c => !cols.some(p => p.key === c.key)) } : t));
+      },
+    });
+  }, [commit, teamId]);
 
-  const deleteTable = useCallback(
-    (id) => {
-      const cur = ref.current;
-      commit({ ...cur, tables: cur.tables.filter((t) => t.id !== id) });
-    },
-    [commit]
-  );
+  const deleteTable = useCallback(id => {
+    const cur = readAll();
+    if (!teamId || !cur.tables.some(t => t.id === id && t.teamId === teamId)) throw new Error("Table outside current scope.");
+    commit(STORAGE_KEY, cur.tables.filter(t => t.id !== id));
+  }, [commit, teamId]);
 
-  // Replaces the shared default columns OF THIS TEAM, then rebuilds that team's tables only.
-  const saveGlobalColumns = useCallback(
-    (draftCols) => {
-      if (!teamId) return;
-      const cur = ref.current;
-      const mine = cur.tables.filter((t) => t.teamId === teamId);
-      const nextGlobals = buildGlobals(draftCols, globalsOf(cur, teamId), mine);
-      commit({
-        globalsByTeam: { ...cur.globalsByTeam, [teamId]: nextGlobals },
-        tables: cur.tables.map((t) => (t.teamId === teamId ? normalizeTable(t, nextGlobals) : t)),
-      });
-    },
-    [commit, teamId]
-  );
+  const saveGlobalColumns = useCallback(async (draftCols, purgeKeys = [], schemaSnapshot) => {
+    if (!teamId) throw new Error("Choose a team first.");
+    const cur = readAll();
+    const mine = cur.tables.filter(t => t.teamId === teamId);
+    const existing = globalsOf(cur, teamId);
+    if (schemaSnapshot !== undefined && schemaSnapshot !== JSON.stringify(existing)) throw new Error("Shared columns changed. Close and reopen the form.");
+    if (!validateGlobalDraft(draftCols, mine).valid) throw new Error("Invalid shared columns. Reopen the form.");
+    const next = buildGlobals(draftCols, existing, mine, purgeKeys);
+    const pending = next.deletedColumns.filter(c => c.purging);
+    await commitColumnLifecycle({ pending,
+      persistIntent: () => commit(GLOBAL_STORAGE_KEY, { byTeam: { ...cur.globalsByTeam, [teamId]: next } }),
+      purge: cols => purgeColumnValues(mine.map(t => t.id), cols.map(c => ({ key: c.key }))),
+      finalize: cols => {
+        const fresh = readAll();
+        const g = globalsOf(fresh, teamId);
+        commit(GLOBAL_STORAGE_KEY, { byTeam: { ...fresh.globalsByTeam, [teamId]: { ...g, deletedColumns: g.deletedColumns.filter(c => !cols.some(p => p.key === c.key)) } } });
+      },
+    });
+  }, [commit, teamId]);
 
   const tables = useMemo(
     () => (teamId === undefined ? state.tables : teamId === null ? [] : state.tables.filter((t) => t.teamId === teamId)),
@@ -144,5 +151,5 @@ export function useTables(teamId) {
   );
   const globals = teamId ? state.globalsByTeam[teamId] || EMPTY_GLOBALS : EMPTY_GLOBALS;
 
-  return { tables, globals, loaded, saveTable, deleteTable, saveGlobalColumns };
+  return { tables, globals, globalsByTeam: state.globalsByTeam, loaded, saveTable, deleteTable, saveGlobalColumns };
 }

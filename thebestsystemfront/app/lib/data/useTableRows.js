@@ -5,7 +5,7 @@ import { getRowsForTable } from "./db";
 
 // Loads every row that appears in `table` from IndexedDB.
 // `setRows` lets the page apply an edit instantly; `reload()` re-reads from the database.
-export function useTableRows(table) {
+export function useTableRows(table, lifecycleToken = "") {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -13,6 +13,7 @@ export function useTableRows(table) {
 
   const tableId = table?.id;
   const tableType = table?.tableType;
+  const schemaVersion = table ? JSON.stringify([table.columns, table.deletedColumns]) : "";
 
   const reload = useCallback(async () => {
     if (!tableId) return;
@@ -33,7 +34,7 @@ export function useTableRows(table) {
 
   useEffect(() => {
     reload();
-  }, [reload]);
+  }, [reload, schemaVersion, lifecycleToken]);
 
   return { rows, setRows, loading, error, reload };
 }

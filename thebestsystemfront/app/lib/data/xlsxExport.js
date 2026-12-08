@@ -60,3 +60,15 @@ export async function downloadWorkbook(sheets, fileName) {
   });
   XLSX.writeFile(wb, fileName);
 }
+
+// Append recoverable definitions only; pending purges never appear in exports.
+// A dataset's extras follow the same selected-dataset rule as the live grid.
+export function exportColumns(active, table, tables, globalsByTeam, includeDeleted = false, datasetTypeId = null) {
+  if (!includeDeleted) return active;
+  const label = c => `${c.label} (deleted)`;
+  const deleted = (source, ownerTableId) => (source?.deletedColumns || []).filter(c => !c.purging).map(c => ({
+    ...c, label: label(c), ownerTableId, cellId: ownerTableId ? `${ownerTableId}:${c.key}` : c.key,
+  }));
+  const ds = table.tableType === 'general' && tables.find(t => t.id === datasetTypeId && t.teamId === table.teamId && t.tableType === 'dataset');
+  return [...active, ...deleted(globalsByTeam[table.teamId], null), ...deleted(table, table.id), ...(ds ? deleted(ds, ds.id) : [])];
+}
