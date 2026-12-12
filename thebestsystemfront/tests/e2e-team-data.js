@@ -91,7 +91,7 @@ const idb = (p, db, store) => p.evaluate(([db, store]) => new Promise(res => { c
   await open(p, '/tables/' + idRejB);
   ok('Sales B Rejection has no rows', /0 of 0 rows/.test(await p.locator('body').innerText()));
   await open(p, '/tables/' + idRejA);
-  const agentCell = await cell(p, 1, 'Agent'); await agentCell.click();
+  const agentCell = await cell(p, 1, 'Agent'); await agentCell.dblclick();
   const optsA = await agentCell.locator('select option').allInnerTexts();
   ok('Agent choices = real agents + super agents of Sales A', optsA.filter(o => !o.startsWith('—')).sort().join() === 'nour,sa.salesa,sara', optsA);
   await agentCell.locator('select').selectOption('sara'); await agentCell.locator('select').press('Enter');
@@ -124,7 +124,7 @@ const idb = (p, db, store) => p.evaluate(([db, store]) => new Promise(res => { c
   // ================= D. role capabilities on a table =================
   await as(p, 'sa.salesa'); await open(p, '/tables/' + idRejA);
   ok('super agent: no Import Excel', (await p.locator('button:has-text("Import Excel")').count()) === 0);
-  await (await cell(p, 2, 'Feedback')).click();
+  await (await cell(p, 2, 'Feedback')).dblclick();
   await (await cell(p, 2, 'Feedback')).locator('select').selectOption('Accept'); await (await cell(p, 2, 'Feedback')).locator('select').press('Enter'); await p.waitForTimeout(300);
   ok('super agent can edit cells', (await (await cell(p, 2, 'Feedback')).innerText()).trim() === 'Accept');
   await p.locator('input[aria-label="Select row"]').nth(0).check(); await p.locator('input[aria-label="Select row"]').nth(1).check();
@@ -145,7 +145,7 @@ const idb = (p, db, store) => p.evaluate(([db, store]) => new Promise(res => { c
   await as(p, 'sara'); await open(p, '/tables/' + idRejA);
   ok('agent: no Import Excel', (await p.locator('button:has-text("Import Excel")').count()) === 0);
   ok('agent: view-only banner', /view only/.test(await p.locator('[data-testid="table-team"]').innerText()));
-  await (await cell(p, 3, 'Feedback')).click();
+  await (await cell(p, 3, 'Feedback')).dblclick();
   ok('agent: clicking a cell does not open an editor', (await p.locator('tbody select, tbody input[type="text"]').count()) === 0);
   await p.locator('input[aria-label="Select row"]').nth(2).check();
   ok('agent: transfer still offered, bulk set is not', (await p.locator('[aria-label="Bulk edit"] select[aria-label="Transfer to table"]').count()) === 1 && (await p.locator('select[aria-label="Column to set"]').count()) === 0);
@@ -161,7 +161,7 @@ const idb = (p, db, store) => p.evaluate(([db, store]) => new Promise(res => { c
   const rows2 = await idb(p, 'ops-data-v1', 'rows');
   ok('rows assigned to sara now say sara.k', rows2.filter(r => r.values.agent === 'sara').length === 0 && rows2.filter(r => r.values.agent === 'sara.k').length >= 1);
   await scopeTo(p, 'Cairo Branch', 'Sales A'); await open(p, '/tables/' + idRejA);
-  const c2 = await cell(p, 1, 'Agent'); await c2.click();
+  const c2 = await cell(p, 1, 'Agent'); await c2.dblclick();
   ok('new username is offered in the Agent list', (await c2.locator('select option').allInnerTexts()).includes('sara.k'));
   await p.keyboard.press('Escape');
 

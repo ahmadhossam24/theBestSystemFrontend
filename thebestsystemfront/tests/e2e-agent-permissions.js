@@ -41,7 +41,7 @@ const idb = (p, db, store) => p.evaluate(([db, store]) => new Promise(res => { c
   const on = async (label, mode) => await radio(label, mode).isChecked();
   const pick = async (label, mode) => { await radio(label, mode).check(); };
   const subjectIs = async (v) => { await p.selectOption('select[aria-label="Settings for"]', v); await p.waitForTimeout(150); };
-  const editText = async (rowNo, col, text) => { const c = await cell(p, rowNo, col); await c.click(); const i = c.locator('input'); await i.fill(text); await i.press('Enter'); await p.waitForTimeout(250); };
+  const editText = async (rowNo, col, text) => { const c = await cell(p, rowNo, col); await c.dblclick(); const i = c.locator('input'); await i.fill(text); await i.press('Enter'); await p.waitForTimeout(250); };
   const headers = async () => (await p.locator('thead th').allInnerTexts()).map(s => s.trim().toLowerCase());
 
   // ---- bootstrap
@@ -79,7 +79,7 @@ const idb = (p, db, store) => p.evaluate(([db, store]) => new Promise(res => { c
   ok('agent: other agents follow the same team default', true);
   await editText(1, 'Agent notes', 'nour was here');
   ok('agent: editable column saves', (await (await cell(p, 1, 'Agent notes')).innerText()).trim() === 'nour was here');
-  await (await cell(p, 1, 'Agent')).click();
+  await (await cell(p, 1, 'Agent')).dblclick();
   ok('agent: read-only column opens no editor', (await p.locator('tbody select, tbody input[type="text"]').count()) === 0);
   const rid = (await p.locator('tbody tr:first-child a[aria-label="Transaction history"]').getAttribute('href')).split('/').pop();
   await open(p, `/tables/${idRej}/history/${rid}`);
@@ -98,13 +98,13 @@ const idb = (p, db, store) => p.evaluate(([db, store]) => new Promise(res => { c
   await as(p, 'sara'); await open(p, '/tables/' + idRej);
   hs = await headers();
   ok('sara: sees Feedback (own setting beats default)', hs.some(h => h.startsWith('feedback')));
-  await (await cell(p, 2, 'Feedback')).click(); const fsel = (await cell(p, 2, 'Feedback')).locator('select, input');
+  await (await cell(p, 2, 'Feedback')).dblclick(); const fsel = (await cell(p, 2, 'Feedback')).locator('select, input');
   ok('sara: Feedback is editable', (await fsel.count()) === 1);
   if (await (await cell(p, 2, 'Feedback')).locator('select').count()) { await (await cell(p, 2, 'Feedback')).locator('select').selectOption({ index: 1 }); await (await cell(p, 2, 'Feedback')).locator('select').press('Enter'); } else { await fsel.fill('Accept'); await fsel.press('Enter'); }
   await p.waitForTimeout(300);
   const fb = (await (await cell(p, 2, 'Feedback')).innerText()).trim();
   ok('sara: Feedback edit saved', fb !== '' && fb !== '—', fb);
-  await (await cell(p, 1, 'Agent notes')).click();
+  await (await cell(p, 1, 'Agent notes')).dblclick();
   ok('sara: Agent notes is read-only for her', (await p.locator('tbody select, tbody input[type="text"]').count()) === 0);
   await p.fill('input[aria-label="Search all columns"]', fb); await p.waitForTimeout(500);
   const saraHits = await p.locator('tbody tr[data-testid], tbody tr:has(input[aria-label="Select row"])').count();
@@ -119,7 +119,7 @@ const idb = (p, db, store) => p.evaluate(([db, store]) => new Promise(res => { c
   await as(p, 'director'); await open(p, `/tables/${idRej}/history/${sid}`);
   ok('director still sees that edit', /Feedback/.test(await p.locator('main').innerText()));
   await as(p, 'sa.salesa'); await open(p, '/tables/' + idRej);
-  hs = await headers(); await (await cell(p, 1, 'Feedback')).click();
+  hs = await headers(); await (await cell(p, 1, 'Feedback')).dblclick();
   ok('super agent is not restricted (sees + edits hidden-for-agents column)', hs.some(h => h.startsWith('feedback')) && (await (await cell(p, 1, 'Feedback')).locator('select, input').count()) === 1);
 
   // ================= D. apply to all + replace count =================

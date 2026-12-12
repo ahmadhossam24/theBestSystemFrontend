@@ -6,7 +6,7 @@ import {visibleColumns} from '../../lib/data/agentPerms.js';
 import {withAgentOptions} from '../../lib/data/agents.js';
 import {editableColumn} from '../../lib/data/tableService.js';
 import {datasetRows,paginateRows} from '../../lib/data/tableView.js';
-export function useTableView({tableId,table,tables,user,perms,agents,rows,scope}) {
+export function useTableView({tableId,table,tables,user,perms,agents,rows,scope,pageSize}) {
   const [datasetFilter, setDatasetFilter] = useState(""); // "" = all, NO_DATASET, or a dataset table id
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
@@ -45,7 +45,7 @@ export function useTableView({tableId,table,tables,user,perms,agents,rows,scope}
   const anythingActive = activeCount > 0 || search.trim() !== "" || datasetFilter !== "";
 
   useEffect(() => { setPage(1); }, [datasetFilter, deferredSearch, filters]);
-  const {totalPages,safePage,pageRows,rangeStart,rangeEnd}=paginateRows(visibleRows,page);
+  const {totalPages,safePage,pageRows,rangeStart,rangeEnd}=paginateRows(visibleRows,page,pageSize);
 
   const clearAll = () => {
     setSearch("");

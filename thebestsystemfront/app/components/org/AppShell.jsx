@@ -19,6 +19,10 @@ export default function AppShell({ children }) {
   const { loading, user } = useSession();
   const [firstRun, setFirstRun] = useState(null);
   const pub = isPublicPath(pathname);
+  const [sidebarHidden,setSidebarHidden]=useState(false);
+  const prefKey=user?.id?`ops-sidebar-v1:${user.id}`:null;
+  useEffect(()=>{try{setSidebarHidden(prefKey&&localStorage.getItem(prefKey)==='1');}catch{setSidebarHidden(false);}},[prefKey]);
+  const toggleSidebar=()=>{const next=!sidebarHidden;setSidebarHidden(next);try{if(prefKey)localStorage.setItem(prefKey,next?'1':'0');}catch{}};
 
   useEffect(() => {
     let live = true;
@@ -39,8 +43,9 @@ export default function AppShell({ children }) {
 
   return (
     <div style={{ display: "flex", height: "100vh" }}>
-      <Sidebar user={user} />
-      <main style={{ flex: 1, padding: "24px", background: "#f8fafc", overflow: "auto" }}>
+      <div style={{display:sidebarHidden?"none":"block",flexShrink:0}}><Sidebar user={user} /></div>
+      <main style={{ flex: 1, minWidth: 0, padding: "24px", background: "#f8fafc", overflow: "auto" }}>
+        <button type="button" onClick={toggleSidebar} aria-expanded={!sidebarHidden} className="mb-2 rounded-md border border-slate-200 bg-white px-3 py-1 text-sm text-slate-600">{sidebarHidden?"Show sidebar":"Hide sidebar"}</button>
         <div style={{ background: "white", borderRadius: "24px", padding: "24px", minHeight: "100%" }}>
           {canOpenPath(user, pathname) ? (
             children

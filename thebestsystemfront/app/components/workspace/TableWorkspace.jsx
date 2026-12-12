@@ -11,6 +11,7 @@ import {useTableCommands} from './useTableCommands.js';
 import TableToolbar from './TableToolbar';
 import TableViewControls from './TableViewControls';
 import DataGrid from './DataGrid';
+import {useGridPreferences} from './useGridPreferences.js';
 import BulkEditBar from '../BulkEditBar';
 import TablePagination from '../TablePagination';
 
@@ -20,7 +21,8 @@ export default function TableWorkspace({scope,ctx}) {
   const agents=useTeamAgents(user.id,table.teamId);
   const lifecycleToken=JSON.stringify([table.columns,tables.map(t=>[t.id,t.columns,t.deletedColumns]),ctx.globalsByTeam[table.teamId]?.deletedColumns,perms,user.role]);
   const {rows,setRows,loading,error,reload}=useTableRows(table,ctx,lifecycleToken);
-  const view=useTableView({tableId,table,tables,user,perms,agents,rows,scope});
+  const [prefs,setPrefs]=useGridPreferences(user.id,tableId);
+  const view=useTableView({tableId,table,tables,user,perms,agents,rows,scope,pageSize:prefs.pageSize});
   const selection=useRowSelection({tableId,...view});
   const commands=useTableCommands({ctx,table,team,view,selection,setRows,reload,loading});
   const {notice,actionError,bulkBusy,editCell}=commands;
@@ -39,7 +41,7 @@ export default function TableWorkspace({scope,ctx}) {
     </p>}
     {selected.size>0&&<BulkEditBar columns={caps.bulkEdit?bulkColumns(columns):[]} selected={selected.size} totalMatching={visibleRows.length} onSelectAll={selectAllMatching} onClear={clearSelection} onApply={commands.applyBulk} targets={caps.transfer?transferTargets(tables,table):[]} onTransfer={commands.transferSelected} busy={bulkBusy}/>}
     {(error||actionError||sampleError)&&<p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error||actionError||sampleError}</p>}
-    <DataGrid table={table} tables={tables} rows={rows} loading={loading} view={view} selection={selection} editCell={editCell}/>
+    <DataGrid table={table} tables={tables} rows={rows} loading={loading} view={view} selection={selection} editCell={editCell} scope={scope} prefs={prefs} setPrefs={setPrefs}/>
     <TablePagination page={safePage} totalPages={totalPages} rangeStart={rangeStart} rangeEnd={rangeEnd} total={visibleRows.length} onPageChange={setPage}/>
   </div>;
 }

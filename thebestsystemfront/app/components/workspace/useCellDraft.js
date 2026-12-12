@@ -1,29 +1,14 @@
 "use client";
-import {useEffect,useRef,useState} from 'react';
-// Local input draft only. Persistence and errors belong to the command controller.
-export function useCellDraft(value,onSave) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(value ?? "");
-  const inputRef = useRef(null);
-
-  useEffect(() => setDraft(value ?? ""), [value]);
-
-  useEffect(() => {
-    if (editing && inputRef.current) {
-      inputRef.current.focus();
-      if (inputRef.current.select) inputRef.current.select();
-    }
-  }, [editing]);
-
-  const commit = () => {
-    setEditing(false);
-    if (draft !== value) onSave(draft);
+import {useLayoutEffect,useRef,useState} from 'react';
+// Editor mounted only for the active cell. Keep draft independent of incoming values.
+export function useCellDraft(value,onSave,onClose){
+  const [draft,setDraft]=useState(value??'');
+  const inputRef=useRef(null), done=useRef(false);
+  useLayoutEffect(()=>{const el=inputRef.current;el?.focus();if(el?.type==='text')el.select();},[]);
+  const finish=(save,move)=>{
+    if(done.current)return;done.current=true;
+    if(save&&draft!==value)onSave(draft);
+    onClose(move);
   };
-
-  const cancel = () => {
-    setDraft(value ?? "");
-    setEditing(false);
-  };
-
-  return {editing,setEditing,draft,setDraft,inputRef,commit,cancel};
+  return {draft,setDraft,inputRef,commit:(move)=>finish(true,move),cancel:()=>finish(false,'stay')};
 }

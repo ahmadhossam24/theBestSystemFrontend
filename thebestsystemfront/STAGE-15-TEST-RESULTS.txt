@@ -1,0 +1,51 @@
+Stage 15 actual automated results
+Environment: Node v22.16.0, synthetic in-memory benchmark; local Chromium via Python Playwright.
+
+PASS page size choices retain legacy 10 and add 50/100/200
+PASS 10 per page: first, last, out-of-range and empty
+PASS 50 per page: first, last, out-of-range and empty
+PASS 100 per page: first, last, out-of-range and empty
+PASS 200 per page: first, last, out-of-range and empty
+PASS changing page size preserves anchored row
+PASS preference defaults and corrupt data
+PASS widths clamp and persist independently
+PASS user/table preferences have collision-resistant separate keys
+PASS cell identity distinguishes table-specific keys
+PASS arrows move by current displayed order with safe edge clamp
+PASS Tab and Shift+Tab wrap across rows and pages; exit at edges
+PASS Enter after edit moves down; Shift+Enter moves up
+PASS removed or hidden cells cannot navigate or define a range
+PASS rectangular ranges work in both directions across pages
+PASS ranges follow identity after ordering changes
+PASS single-cell copy preserves leading zeros and exact raw value
+PASS TSV copy preserves blank cells and order
+PASS TSV escaping for tabs, newlines and quotes
+PASS single text paste keeps leading zeros and spaces
+PASS range and multiline paste rejected, including CRLF
+PASS choice paste only allows configured, blank, or existing orphan value
+PASS strict date paste, leap days and blank
+PASS actual clipboard projection rejects hidden columns and foreign row IDs
+PASS read-only visible values remain copyable but cannot be edited
+PASS copy of a hidden-only range yields no value
+26 Stage 15 domain checks passed
+BENCH 5000 rows × 16 columns: filter options + search + filter + page, median 1.97 ms; min 1.75 ms; max 4.76 ms (7 runs, Node v22.16.0)
+BENCH 20000 rows × 16 columns: filter options + search + filter + page, median 7.51 ms; min 7.26 ms; max 15.50 ms (7 runs, Node v22.16.0)
+
+PASS isolated click, double-click and native copy events: ['click', 'click', 'dblclick', 'copy']
+PASS isolated sticky header and frozen reference area: {'headerBefore': [9, 9], 'headerAfter': [9, 9], 'rowRefX': 9, 'viewportX': 8}
+
+Regression suites:
+2322 checks passed, 0 failed
+memory: 130 passed, 0 failed
+indexeddb: 130 passed, 0 failed
+268 passed, 0 failed
+ALL TESTS PASSED
+17 passed, 0 failed
+59 passed, 0 failed
+39 passed, 0 failed
+15 passed, 0 failed
+21 stage 13 checks passed
+40 stage 14 checks passed
+
+Application source: 87 JavaScript/JSX files. TypeScript parser checked 104 project application and test source files excluding dependencies, and static relative application imports; zero syntax/import errors at final check. New browser script node --check passed.
+Full Next.js build and actual application Playwright test NOT run: root manifest / React / Next.js / Node Playwright not provided; registry lookup EAI_AGAIN. The isolated Chromium checks test CSS and native event primitives only. Benchmark measures pure data processing, not browser React rendering, input latency, or device performance.

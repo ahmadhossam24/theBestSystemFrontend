@@ -31,7 +31,7 @@ const colIndex = async (p, label) => (await p.locator('thead th').allInnerTexts(
 const cell = async (p, rowNo, label) => p.locator(`tbody tr:nth-child(${rowNo}) td`).nth(await colIndex(p, label));
 const idb = (p, db, store) => p.evaluate(([db, store]) => new Promise(res => { const r = indexedDB.open(db); r.onsuccess = () => { const q = r.result.transaction(store).objectStore(store).getAll(); q.onsuccess = () => res(q.result); }; }), [db, store]);
 
-const editText = async (p, rowNo, col, text) => { const c = await cell(p, rowNo, col); await c.click(); const i = c.locator('input'); await i.fill(text); await i.press('Enter'); await p.waitForTimeout(250); };
+const editText = async (p, rowNo, col, text) => { const c = await cell(p, rowNo, col); await c.dblclick(); const i = c.locator('input'); await i.fill(text); await i.press('Enter'); await p.waitForTimeout(250); };
 
 (async () => {
   const browser = await chromium.launch();
@@ -138,22 +138,22 @@ const editText = async (p, rowNo, col, text) => { const c = await cell(p, rowNo,
   m = await rowsText(); ok('agent sees ALL 24 rows of her team', m && m[2] === '24');
   let hs = await headersOf();
   ok('nour: contact phone visible (own override: read)', hs.some(h => h.startsWith('contact phone')));
-  await (await cell(p, 1, 'Contact phone')).click(); ok('nour: phone is read-only', (await p.locator('tbody input[type="text"]').count()) === 0);
-  await (await cell(p, 1, 'Feedback')).click(); ok('nour: Feedback editable (own override)', (await (await cell(p, 1, 'Feedback')).locator('select').count()) === 1);
+  await (await cell(p, 1, 'Contact phone')).dblclick(); ok('nour: phone is read-only', (await p.locator('tbody input[type="text"]').count()) === 0);
+  await (await cell(p, 1, 'Feedback')).dblclick(); ok('nour: Feedback editable (own override)', (await (await cell(p, 1, 'Feedback')).locator('select').count()) === 1);
   await p.keyboard.press('Escape');
   ok('nour: no export / import', (await p.locator('[data-testid="export-table"], button:has-text("Import Excel")').count()) === 0);
   await as(p, 'sara'); await open(p, '/tables/' + idRejA); hs = await headersOf();
   ok('sara: contact phone hidden by the Sales A team default', !hs.some(h => h.startsWith('contact phone')) && hs.some(h => h.startsWith('name')));
-  await (await cell(p, 1, 'Feedback')).click(); ok('sara: Feedback read-only', (await p.locator('tbody select').count()) === 0);
+  await (await cell(p, 1, 'Feedback')).dblclick(); ok('sara: Feedback read-only', (await p.locator('tbody select').count()) === 0);
   await editText(p, 1, 'Agent notes', 'sara note'); ok('sara: Agent notes editable', (await (await cell(p, 1, 'Agent notes')).innerText()).trim() === 'sara note');
   await open(p, '/tables/' + idRejSup); ok('sara cannot open Support tables', (await p.locator('[data-testid="table-missing"]').count()) === 1);
   await as(p, 'emad'); await p.locator('.nav-header:has-text("Data")').first().click(); await p.waitForTimeout(200);
   const idLeadsB = await (async () => { await as(p, 'director'); return tableId('Sales B', 'Leads'); })(); const idRejB = (await tableHref(p, 'Rejection')).split('/').pop();
   await as(p, 'emad'); await open(p, '/tables/' + idLeadsB);
   ok('emad: Sales B Leads table is hidden from agents', (await p.locator('[data-testid="table-missing"]').count()) === 1);
-  await open(p, '/tables/' + idRejB); await (await cell(p, 1, 'Feedback')).click();
+  await open(p, '/tables/' + idRejB); await (await cell(p, 1, 'Feedback')).dblclick();
   ok('emad: Rejection Feedback editable by team default', (await (await cell(p, 1, 'Feedback')).locator('select').count()) === 1);
-  await as(p, 'mona'); await open(p, '/tables/' + idRejSup); await (await cell(p, 1, 'Feedback')).click(); await (await cell(p, 1, 'Agent notes')).click();
+  await as(p, 'mona'); await open(p, '/tables/' + idRejSup); await (await cell(p, 1, 'Feedback')).dblclick(); await (await cell(p, 1, 'Agent notes')).dblclick();
   ok('mona (Support): everything read-only', (await p.locator('tbody select, tbody input[type="text"]').count()) === 0);
   await open(p, '/users/permissions'); ok('agents never reach the permissions page', (await p.locator('[data-testid="no-access"]').count()) === 1);
 

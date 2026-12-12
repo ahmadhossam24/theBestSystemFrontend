@@ -1,69 +1,17 @@
 "use client";
-
-import {useCellDraft} from "./workspace/useCellDraft.js";
-
-/**
- * type: "text" | "select" | "date"
- * options: array of strings, required for type="select"
- */
-export default function EditableCell({ value, type = "text", options = [], onSave, placeholder = "—" }) {
-  const {editing,setEditing,draft,setDraft,inputRef,commit,cancel}=useCellDraft(value,onSave);
-
-  if (!editing) {
-    return (
-      <div
-        onClick={() => setEditing(true)}
-        className="min-w-[110px] cursor-text rounded-md px-2 py-1.5 text-sm text-slate-700 hover:bg-blue-50/60 hover:ring-1 hover:ring-inset hover:ring-blue-200 transition-colors"
-        title="Click to edit"
-      >
-        {value === "" || value === undefined || value === null ? (
-          <span className="text-slate-300">{placeholder}</span>
-        ) : (
-          value
-        )}
-      </div>
-    );
-  }
-
-  if (type === "select") {
-    // options can be plain strings ("Accept") or { value, label } objects,
-    // e.g. { value: "", label: "— Select —" } for a blank default.
-    const normalized = options.map((opt) =>
-      typeof opt === "string" ? { value: opt, label: opt === "" ? "— Select —" : opt } : opt
-    );
-    return (
-      <select
-        ref={inputRef}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
-          if (e.key === "Escape") cancel();
-        }}
-        className="w-full min-w-[110px] rounded-md border border-blue-300 bg-white px-2 py-1.5 text-sm text-slate-800 outline-none ring-2 ring-blue-100"
-      >
-        {normalized.map((opt) => (
-          <option key={opt.value} value={opt.value}>
-            {opt.label}
-          </option>
-        ))}
-      </select>
-    );
-  }
-
-  return (
-    <input
-      ref={inputRef}
-      type={type === "date" ? "date" : "text"}
-      value={draft}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") commit();
-        if (e.key === "Escape") cancel();
-      }}
-      className="w-full min-w-[110px] rounded-md border border-blue-300 bg-white px-2 py-1.5 text-sm text-slate-800 outline-none ring-2 ring-blue-100"
-    />
-  );
+import {validateSinglePaste} from './workspace/gridLogic.js';
+import {useCellDraft} from './workspace/useCellDraft.js';
+// Only rendered during edit mode; display/focus/range state belongs to the grid.
+export default function EditableCell({value,type='text',options=[],onSave,onClose,label,onError}){
+  const {draft,setDraft,inputRef,commit,cancel}=useCellDraft(value,onSave,onClose);
+  const props={ref:inputRef,value:draft,'aria-label':label,onChange:e=>setDraft(e.target.value),onBlur:()=>commit(null),onPaste:e=>{const text=e.clipboardData.getData('text/plain');const result=validateSinglePaste(text,{type:type==='select'?'choices':type,options},value);if(!result.ok){e.preventDefault();onError?.(result.message);}else if(type!=='text'){e.preventDefault();setDraft(result.value);onError?.('');}},onKeyDown:e=>{
+    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel();}
+    if(e.key==='Enter'||e.key==='Tab'){
+      e.stopPropagation();
+      // For Tab at the grid boundary, let the browser leave the grid.
+      if(e.key==='Enter'||onClose.canMove?.(e.key,e.shiftKey)){e.preventDefault();commit({key:e.key,shift:e.shiftKey});}
+    }
+  },className:'w-full min-w-0 rounded-sm border border-blue-400 bg-white px-1 py-0.5 text-sm text-slate-800 outline-none ring-1 ring-blue-400'};
+  if(type==='select')return <select {...props}>{options.map(opt=><option key={opt} value={opt}>{opt||'— Select —'}</option>)}</select>;
+  return <input {...props} type={type==='date'?'date':'text'}/>;
 }

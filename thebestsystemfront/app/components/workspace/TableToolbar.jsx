@@ -12,7 +12,7 @@ export default function TableToolbar({table,isGeneral,caps,exportView,loading,ex
             </span>
           </div>
           <p className="text-sm text-slate-400">
-            {isGeneral ? "Rows appear here once transferred in." : "Rows appear here from uploads."} Click a cell to edit it.
+            {isGeneral ? "Rows appear here once transferred in." : "Rows appear here from uploads."} Select a cell to copy it. Double-click or press Enter to edit.
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-2">
