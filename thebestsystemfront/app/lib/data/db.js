@@ -2,7 +2,7 @@
 // IndexedDB storage for ROWS and ROW HISTORY.
 // (Table definitions stay in localStorage — see setup-table/hooks/useTables.js)
 //
-// Database "ops-data-v1" (schema version 2)
+// Database "ops-data-v1" (schema version 3)
 //   store "rows"     key: id
 //        indexes:  byDataset (datasetTableId)  byGeneral (generalTableId)  bySample (sample)
 //        NOTE: IndexedDB leaves a record OUT of an index when that field is null/
@@ -14,9 +14,11 @@
 // Every function returns a Promise. Nothing here knows about columns or UI.
 // ---------------------------------------------------------------------------
 
+import { legacyBatches, planBatchMutation } from "./uploadBatches.js";
+import { isRowInTable } from "./rowModel.js";
 import { planRowNumbers } from "./rowIdentity.js";
 const DB_NAME = "ops-data-v1";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 
 export const INDEX_FOR_TABLE_TYPE = { dataset: "byDataset", general: "byGeneral" };
 
@@ -40,6 +42,7 @@ export function openDb() {
           rows.createIndex("bySample", "sample");
         }
         if (!db.objectStoreNames.contains("rowSequences")) db.createObjectStore("rowSequences", { keyPath: "teamId" });
+        if (!db.objectStoreNames.contains("uploadBatches")) db.createObjectStore("uploadBatches", {keyPath:"id"});
         const rowStore = req.transaction.objectStore("rows");
         if (!rowStore.indexNames.contains("byTeamNumber")) rowStore.createIndex("byTeamNumber", ["teamId", "rowNumber"], { unique: true });
         if (!db.objectStoreNames.contains("history")) {
@@ -82,7 +85,7 @@ export async function getRowsForTable(table) {
   const indexName = INDEX_FOR_TABLE_TYPE[table.tableType];
   const db = await openDb();
   const tx = db.transaction("rows", "readonly");
-  return wrap(tx.objectStore("rows").index(indexName).getAll(table.id));
+  return (await wrap(tx.objectStore("rows").index(indexName).getAll(table.id))).filter(r=>isRowInTable(r,table));
 }
 
 export async function getRow(id) {
@@ -102,8 +105,8 @@ export async function countRowsForTable(tableId) {
 
 // Insert or replace many rows (and their history events) in ONE transaction
 // (all-or-nothing).
-export async function putRows(rows, events = [], tables = null, mode = "import") {
-  if (tables) return numberedWrite(rows, events, tables, mode);
+export async function putRows(rows, events = [], tables = null, mode = "import", batch = null) {
+  if (tables) return numberedWrite(rows, events, tables, mode, batch);
   const db = await openDb();
   const tx = db.transaction(["rows", "history"], "readwrite");
   const rowStore = tx.objectStore("rows");
@@ -127,22 +130,34 @@ export async function putRows(rows, events = [], tables = null, mode = "import")
 
 // Migration, allocation, sequence high-water and history commit share the same
 // readwrite transaction. IndexedDB serializes overlapping transactions across tabs.
-async function numberedWrite(incoming, events, tables, mode = "migration") {
+async function numberedWrite(incoming, events, tables, mode = "migration", batch = null) {
   const db=await openDb();
-  const tx=db.transaction(['rows','history','rowSequences'],'readwrite');
+  const tx=db.transaction(['rows','history','rowSequences','uploadBatches'],'readwrite');
   const done=txDone(tx);done.catch(()=>{});
-  const rows=tx.objectStore('rows'), history=tx.objectStore('history'), seq=tx.objectStore('rowSequences');
+  const rows=tx.objectStore('rows'), history=tx.objectStore('history'), seq=tx.objectStore('rowSequences'), batches=tx.objectStore('uploadBatches');
   try {
+    if(batch){
+      const previous=await wrap(batches.get(batch.id));
+      if(previous){
+        if(previous.teamId!==batch.teamId||previous.tableId!==batch.tableId||previous.actorId!==batch.actorId||previous.fileName!==batch.fileName||previous.initialCount!==batch.initialCount||previous.requestFingerprint!==batch.requestFingerprint)throw Error('Import submission ID is already used by another request.');
+        const saved=(await wrap(rows.getAll())).filter(r=>r.batchId===batch.id);await done;return {rows:saved,batch:previous,replayed:true};
+      }
+      batches.add(batch);
+    }
     const [existing,counters]=await Promise.all([
       mode==='update'?Promise.all(incoming.map(r=>wrap(rows.get(r.id)))):wrap(rows.getAll()),wrap(seq.getAll())]);
     if(mode==='update'&&existing.some(r=>!r||!Number.isSafeInteger(r.rowNumber)))throw Error('Row no longer exists or has no permanent number. Reload the table.');
+    if(mode==='update')for(let i=0;i<incoming.length;i++){
+      const old=existing[i],next=incoming[i];
+      if((old.batchId||null)!==(next.batchId||null)||!!old.datasetBatchArchived!==!!next.datasetBatchArchived||JSON.stringify(old.datasetExcluded||null)!==JSON.stringify(next.datasetExcluded||null))throw Error('Dataset archive state changed. Reload the table and retry.');
+    }
     if(mode==='import'){const ids=new Set(existing.map(r=>r.id));if(incoming.some(r=>ids.has(r.id)))throw Error('Import row ID already exists. Retry the import.');}
     const plan=planRowNumbers(existing,incoming,tables,Object.fromEntries(counters.map(s=>[s.teamId,s.highWater])));
     for(const row of [...plan.migrated,...plan.committed])rows.put(row);
     for(const [teamId,highWater] of Object.entries(plan.counters))seq.put({teamId,highWater});
     for(const event of events)history.put(event);
     await done;
-    return plan.committed;
+    return batch?{rows:plan.committed,batch,replayed:false}:plan.committed;
   }catch(e){try{tx.abort();}catch{}await done.catch(()=>{});throw e;}
 }
 export const ensureRowNumbers=tables=>numberedWrite([],[],tables);
@@ -259,4 +274,47 @@ export async function purgeColumnValues(tableIds, specs) {
     }
   }
   await done;
+}
+
+// Legacy provenance is assigned once, atomically, without changing row numbers or values.
+// Exact operation IDs are trustworthy; timestamp-only groupings require explicit review.
+export async function getBatchSnapshot(table) {
+  const db=await openDb(),tx=db.transaction(['rows','history','uploadBatches'],'readwrite');
+  const done=txDone(tx);done.catch(()=>{});
+  const rows=tx.objectStore('rows'),batches=tx.objectStore('uploadBatches');
+  try{
+    const [records,allBatches]=await Promise.all([table.tableType==='dataset'?wrap(rows.index('byDataset').getAll(table.id)):wrap(rows.getAll()),wrap(batches.getAll())]);
+    const catalog=allBatches.filter(b=>b.tableId===table.id&&b.teamId===table.teamId);
+    const originIds=new Set(catalog.map(b=>b.id));
+    const scoped=records.filter(r=>(!r.teamId||r.teamId===table.teamId)&&(table.tableType==='dataset'||originIds.has(r.batchId)));
+    if(table.tableType==='dataset'){
+      const legacy=scoped.filter(r=>!r.batchId);
+      if(legacy.length){const history=tx.objectStore('history').index('byRow');const events=(await Promise.all(legacy.map(r=>wrap(history.getAll(r.id))))).flat();
+        const groups=legacyBatches(legacy,events,table), migrated=new Map();
+        for(const g of groups){if(catalog.some(b=>b.id===g.batch.id))throw Error('Legacy batch provenance conflict.');batches.add(g.batch);catalog.push(g.batch);for(const r of g.rows){rows.put(r);migrated.set(r.id,r);}}
+        for(let i=0;i<scoped.length;i++)if(migrated.has(scoped[i].id))scoped[i]=migrated.get(scoped[i].id);
+      }
+    }
+    await done;return {rows:scoped,batches:catalog};
+  }catch(e){try{tx.abort();}catch{}await done.catch(()=>{});throw e;}
+}
+export async function teamRowsForDuplicates(teamId,tables){
+  const db=await openDb(), all=await wrap(db.transaction('rows','readonly').objectStore('rows').getAll()),ids=new Set(tables.filter(t=>t.teamId===teamId).map(t=>t.id));
+  return all.filter(r=>(!r.teamId||r.teamId===teamId)&&(ids.has(r.datasetTableId)||ids.has(r.generalTableId)));
+}
+export async function commitBatchMutation(table,command,actor,at,operationId,expectedToken){
+  const db=await openDb(),tx=db.transaction(['rows','history','uploadBatches'],'readwrite');
+  const done=txDone(tx);done.catch(()=>{});
+  const rows=tx.objectStore('rows'),batches=tx.objectStore('uploadBatches'),history=tx.objectStore('history');
+  try{
+    const [allRows,allBatches]=await Promise.all([wrap(rows.index('byDataset').getAll(table.id)),wrap(batches.getAll())]);
+    const snapshot={rows:allRows.filter(r=>r.teamId===table.teamId),batches:allBatches.filter(b=>b.tableId===table.id&&b.teamId===table.teamId)};
+    const plan=planBatchMutation(snapshot,command,table,actor,at,operationId);
+    if(plan.token!==expectedToken)throw Error('Dataset changed since preview. Review again.');
+    if(plan.inferred&&!command.reviewInferred)throw Error('Review inferred legacy groups before continuing.');
+    for(const r of plan.nextRows)rows.put(r);
+    for(const b of plan.nextBatches)batches.put(b);
+    for(const e of plan.events)history.add(e);
+    await done;return plan;
+  }catch(e){try{tx.abort();}catch{}await done.catch(()=>{});throw e;}
 }

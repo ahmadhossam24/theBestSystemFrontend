@@ -23,9 +23,9 @@ export function useTableCommands({ctx,table,team,view,selection,setRows,reload,l
     try {await execute({type:'edit',rowId:row.id,cellId:col.cellId,value},{onPrepared:replace});setActionError('');}
     catch(e){setActionError(`Could not save the change: ${e.message}`);await reload();}
   };
-  const importRecords=async({records,fileName})=>{
-    const plan=await execute({type:'import',records,fileName});
-    await reload();setActionError('');setNotice(`Imported ${plan.rows.length.toLocaleString()} row${plan.rows.length===1?'':'s'} from ${fileName} (upload date ${plan.stamp}).`);
+  const importRecords=async({records,fileName,submissionId})=>{
+    const plan=await execute({type:'import',records,fileName,submissionId});
+    await reload();setActionError('');setNotice(`${plan.replayed?'Already imported':'Imported'} ${plan.rows.length.toLocaleString()} row${plan.rows.length===1?'':'s'} from ${fileName} (upload date ${plan.stamp}).`);
   };
   const applyBulk=async(column,value)=>{
     setBulkBusy(true);

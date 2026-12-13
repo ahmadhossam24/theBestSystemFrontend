@@ -42,7 +42,7 @@ export function createRow({ datasetTableId = null, generalTableId = null, values
 }
 
 export function isRowInTable(row, table) {
-  return table.tableType === "dataset" ? row.datasetTableId === table.id : row.generalTableId === table.id;
+  return table.tableType === "dataset" ? row.datasetTableId === table.id && !row.datasetBatchArchived && !row.datasetExcluded : row.generalTableId === table.id;
 }
 
 // ----------------------------- columns ------------------------------------

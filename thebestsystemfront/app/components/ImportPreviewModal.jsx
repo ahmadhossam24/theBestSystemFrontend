@@ -12,9 +12,9 @@ const WARNING_TEXT = {
  *  plan:      { matches, ignored, missing }
  *  converted: { records, warnings, skippedEmpty }
  */
-export default function ImportPreviewModal({ table, info, plan, converted, busy, error, onSheetChange, onConfirm, onCancel }) {
+export default function ImportPreviewModal({ table, info, plan, converted, busy, error, duplicates, duplicatePending, duplicateError, onSheetChange, onConfirm, onCancel }) {
   const count = converted.records.length;
-  const canImport = count > 0 && plan.matches.length > 0 && !busy;
+  const canImport = count > 0 && plan.matches.length > 0 && !busy && !duplicatePending;
   const previewRows = converted.records.slice(0, 5);
 
   return (
@@ -28,6 +28,7 @@ export default function ImportPreviewModal({ table, info, plan, converted, busy,
               <>
                 {" · sheet "}
                 <select
+                  disabled={busy}
                   aria-label="Sheet"
                   value={info.sheetName}
                   onChange={(e) => onSheetChange(e.target.value)}
@@ -93,6 +94,13 @@ export default function ImportPreviewModal({ table, info, plan, converted, busy,
             </div>
           )}
 
+          {duplicatePending && <p className="text-slate-500">Checking potential duplicate phone numbers…</p>}
+          {duplicateError && <p className="rounded bg-amber-50 p-2 text-amber-900">Duplicate check unavailable: {duplicateError}. You may still import.</p>}
+          {duplicates?.count>0 && <div data-testid="duplicate-warning" className="rounded-lg bg-amber-50 p-3 text-amber-900">
+            <strong>{duplicates.count} incoming records have potential duplicate phones</strong>
+            <p>{duplicates.existing} match existing team records · {duplicates.within} match another incoming record (counts may overlap).</p>
+            <p>Examples: incoming record {duplicates.examples.map(x=>x.record).join(', ')}. All records will still be imported; original phone values are unchanged.</p>
+          </div>}
           {converted.warnings.length > 0 && (
             <div className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
               <p className="mb-1 text-xs font-semibold uppercase tracking-wide">Check these (rows are still imported)</p>

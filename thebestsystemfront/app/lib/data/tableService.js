@@ -8,6 +8,7 @@ import { planBulkEdit } from './bulk.js';
 import { planTransfer } from './transfer.js';
 import { buildImportedRows } from './xlsxImport.js';
 import { validRowNumber } from './rowIdentity.js';
+import { batchStats, duplicatePhones, planBatchMutation } from './uploadBatches.js';
 import { matchingRows } from './tableView.js';
 import { exportColumns, tableToAoa } from './xlsxExport.js';
 
@@ -55,6 +56,25 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
   const enqueue=fn=>{const result=tail.then(fn);tail=result.then(()=>undefined,()=>undefined);return result;};
   return {
     subscribe(listener) {listeners.add(listener);return ()=>listeners.delete(listener);},
+    duplicatePreview(ctx,tableId,records){return safely(async()=>{
+      const s=openTable(ctx,tableId);if(!s||!s.caps.import)return unavailable();
+      if(!Array.isArray(records))return failure('invalid','Invalid import records.');
+      await prepare(s);const prior=repo.teamRows?await repo.teamRows(s.table.teamId,s.tables):[];
+      return success(duplicatePhones(records,prior));
+    });},
+    batches(ctx,tableId){return safely(async()=>{
+      const s=openTable(ctx,tableId);if(!s||!s.caps.import||!repo.batchSnapshot)return unavailable();
+      await prepare(s);const snapshot=await repo.batchSnapshot(s.table);
+      const members=new Map();for(const row of snapshot.rows){const group=members.get(row.batchId)||[];group.push(row);members.set(row.batchId,group);}
+      return success({batches:snapshot.batches.map(({requestFingerprint,...b})=>batchStats(b,members.get(b.id)||[],s.tables)),rows:snapshot.rows.map(r=>({id:r.id,rowNumber:r.rowNumber,batchId:r.batchId,excluded:!!r.datasetExcluded,batchArchived:!!r.datasetBatchArchived,destination:s.tables.find(t=>t.id===r.generalTableId)?.name||'None'}))});
+    });},
+    previewArchive(ctx,c){return safely(async()=>{
+      const s=openTable(ctx,c.tableId);if(!s||!s.caps.import||s.table.tableType!=='dataset'||!repo.batchSnapshot)return unavailable();
+      await prepare(s);const plan=planBatchMutation(await repo.batchSnapshot(s.table),c,s.table,s.user,now().toISOString(),'preview');
+      const verdict=await guard({type:c.type,scope:s,command:c,plan:{...plan,nextRows:plan.affectedRows}});
+      if(!verdict?.ok)return verdict||failure('blocked','Operation blocked.');
+      return success({token:plan.token,inferred:plan.inferred,affected:plan.affectedRows.length,changed:plan.changed,hiddenAfter:plan.hiddenAfter,transferred:plan.transferred,withFeedback:plan.withFeedback,destinations:batchStats({id:null},plan.affectedRows.map(r=>({...r,batchId:null})),s.tables).destinations});
+    });},
     query(ctx,tableId) {return safely(async()=>{const s=openTable(ctx,tableId);if(!s)return unavailable();await prepare(s);return success(await scopedRows(s));});},
     findRow(ctx,tableId,number,teamId) {return safely(async()=>{
       const s=openTable(ctx,tableId);if(!s||teamId&&teamId!==s.table.teamId)return unavailable();
@@ -71,7 +91,8 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       const s=openTable(ctx,tableId); if(!s)return unavailable();
       await prepare(s);
       const row=await repo.getRow(rowId);
-      if(!row || (row.teamId&&row.teamId!==s.table.teamId) || !s.tables.some(t=>isRowInTable(row,t)&&openTable(ctx,t.id)))return failure('not_found','This row no longer exists.');
+      const archivedAdmin=!!row&&s.caps.import&&s.table.tableType==='dataset'&&row.datasetTableId===s.table.id;
+      if(!row || (!archivedAdmin&&s.table.tableType==='dataset' && row.datasetTableId===s.table.id && !isRowInTable(row,s.table)) || (row.teamId&&row.teamId!==s.table.teamId) || (!archivedAdmin&&!s.tables.some(t=>isRowInTable(row,t)&&openTable(ctx,t.id))))return failure('not_found','This row no longer exists.');
       const visible=displayColumns(s,null);
       const header=visible.filter(c=>['landline','name'].includes(c.key)&&!c.ownerTableId).map(c=>getCellValue(row,c,s.tables)).filter(Boolean).join(' · ');
       const events=(await repo.getHistory(rowId)).filter(e=>lifecycleEventVisibleTo(s.perms,s.user,s.table,s.tables,ctx.globalsByTeam?.[s.table.teamId],e));
@@ -81,7 +102,8 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       const s=openTable(ctx,command.tableId);if(!s||!s.caps.export)return unavailable();
       await prepare(s);
       const {datasetFilter,search,filters={},includeDeleted}=command;
-      let rows=Array.isArray(command.rows)?command.rows.filter(r=>isRowInTable(r,s.table)):await scopedRows(s);
+      const current=await scopedRows(s),byId=new Map(current.map(r=>[r.id,r]));
+      let rows=Array.isArray(command.rows)?command.rows.map(r=>byId.get(r.id)).filter(Boolean):current;
       const columns=displayColumns(s,datasetFilter);
       rows=matchingRows(rows,columns,s.tables,{datasetFilter,search,filters});
       const cols=exportColumns(columns,s.table,s.tables,ctx.globalsByTeam||{},includeDeleted,datasetFilter);
@@ -94,6 +116,17 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       const {table,tables,user,caps}=s;
       await prepare(s);
       const action=c.type, by=user.displayName||'', date=now(),at=date.toISOString();
+      if(['archiveBatches','restoreBatches','archiveRows','restoreRows'].includes(action)){
+        if(!caps.import||table.tableType!=='dataset'||!repo.batchSnapshot||!repo.commitArchive)return unavailable();
+        const operationId=newId('op'),plan=planBatchMutation(await repo.batchSnapshot(table),c,table,user,at,operationId);
+        if(!c.previewToken||c.previewToken!==plan.token)return failure('conflict','Dataset changed since preview. Review again.');
+        if(plan.inferred&&!c.reviewInferred)return failure('invalid','Review inferred legacy groups before continuing.');
+        const verdict=await guard({type:action,scope:s,command:c,plan:{...plan,nextRows:plan.affectedRows},operationId,at});
+        if(!verdict?.ok)return verdict||failure('blocked','Operation blocked.');
+        const committed=await repo.commitArchive(table,c,user,at,operationId,plan.token);
+        notify({type:action,tableId:table.id,teamId:table.teamId,rowIds:committed.nextRows.map(r=>r.id),operationId});
+        return success({...committed,operationId});
+      }
       if(!['edit','bulkEdit','transfer','import'].includes(action))return failure('invalid','Unknown operation.');
       if(!caps[action==='edit'?'editCells':action])return unavailable();
       let plan;
@@ -108,7 +141,14 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
           return {values,extras};
         });
         const fresh=buildImportedRows(table,records,c.fileName,by,{date,newRowId:()=>newId('r')});
-        plan={...fresh,nextRows:fresh.rows};
+        if(!records.length)return success({...fresh,nextRows:[],operationId:null});
+        const batchId=c.submissionId||newId('batch');
+        if(typeof batchId!=='string'||!batchId||batchId.startsWith('legacy:'))return failure('invalid','Invalid upload submission ID.');
+        const bytes=new TextEncoder().encode(JSON.stringify(records));
+        const requestFingerprint=Array.from(new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+        const batch={id:batchId,teamId:table.teamId,tableId:table.id,datasetTableId:table.tableType==='dataset'?table.id:null,fileName:c.fileName||'',uploadedAt:at,uploader:by,actorId:user.id,initialCount:records.length,state:'active',provenance:'import',audit:[],requestFingerprint};
+        fresh.rows=fresh.rows.map(r=>({...r,batchId}));fresh.events=fresh.events.map(e=>({...e,batchId}));
+        plan={...fresh,nextRows:fresh.rows,batch};
       } else {
         const one=action==='edit'?await repo.getRow(c.rowId):null;
         const rows=action==='edit'?(one&&isRowInTable(one,table)&&(!one.teamId||one.teamId===table.teamId)?[one]:[]):await scopedRows(s);
@@ -139,8 +179,9 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       if(!verdict?.ok)return verdict||failure('blocked','Operation blocked.');
       if(plan.nextRows.length){
         onPrepared?.(plan);
-        const committed=await repo.commit(plan.nextRows,plan.events,tables,action==='import'?'import':'update');
+        const committed=await repo.commit(plan.nextRows,plan.events,tables,action==='import'?'import':'update',plan.batch);
         if(Array.isArray(committed)){plan.nextRows=committed;if(action==='import')plan.rows=committed;}
+        else if(action==='import'&&committed?.rows){plan.nextRows=plan.rows=committed.rows;plan.batch=committed.batch;plan.replayed=committed.replayed;plan.stamp=committed.rows[0]?.values?.uploadDate||plan.stamp;if(committed.replayed)return success({...plan,events:[],operationId:null});}
         notify({type:action,tableId:table.id,teamId:table.teamId,rowIds:plan.nextRows.map(r=>r.id),operationId});
       }
       return success({...plan,operationId});

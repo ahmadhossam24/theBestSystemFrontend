@@ -1,7 +1,7 @@
 "use client";
 import ImportButton from '../ImportButton';
 const TYPE_STYLES={general:"bg-slate-100 text-slate-600",dataset:"bg-violet-50 text-violet-700"};
-export default function TableToolbar({table,isGeneral,caps,exportView,loading,exporting,visibleRows,rows,importColumns,importRecords,includeDeleted,setIncludeDeleted,team,user}) {
+export default function TableToolbar({table,isGeneral,caps,exportView,loading,exporting,visibleRows,rows,importColumns,importRecords,includeDeleted,setIncludeDeleted,team,user,duplicatePreview,onBatches}) {
   return (
 <div className="mb-5 flex items-start justify-between gap-4">
         <div>
@@ -29,7 +29,8 @@ export default function TableToolbar({table,isGeneral,caps,exportView,loading,ex
                 {exporting ? "Exporting…" : `Export Excel (${visibleRows.length.toLocaleString()})`}
               </button>
             )}
-            {caps.import && <ImportButton table={table} columns={importColumns} onConfirm={importRecords} disabled={loading} />}
+            {caps.import && <ImportButton table={table} columns={importColumns} onConfirm={importRecords} disabled={loading} duplicatePreview={duplicatePreview} />}
+            {caps.import&&<button data-testid="manage-batches" className="ops-grid-button" onClick={onBatches} disabled={loading}>{isGeneral?"Upload history":"Upload batches"}</button>}
             <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-medium text-blue-700">
               {visibleRows.length.toLocaleString()} of {rows.length.toLocaleString()} rows
             </span>

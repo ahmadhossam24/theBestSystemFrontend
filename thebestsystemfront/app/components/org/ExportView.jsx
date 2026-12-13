@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useScope } from "../../lib/org/scope.js";
 import { useTables } from "../../setup-table/hooks/useTables";
-import { countRowsForTable, getRowsForTable } from "../../lib/data/db";
+import { getRowsForTable } from "../../lib/data/db";
 import { resolveColumns, getCellValue } from "../../lib/data/rowModel";
 import { tableToAoa, downloadWorkbook, safeFileName, stampForFile, exportColumns } from "../../lib/data/xlsxExport.js";
 import { btnPrimary, Notice } from "./ui.jsx";
@@ -24,7 +24,7 @@ export default function ExportView({ actor }) {
   useEffect(() => {
     let live = true;
     (async () => {
-      const entries = await Promise.all(myTables.map(async (t) => [t.id, await countRowsForTable(t.id)]));
+      const entries = await Promise.all(myTables.map(async (t) => [t.id, (await getRowsForTable(t)).length]));
       if (live) setCounts(Object.fromEntries(entries));
     })();
     return () => {

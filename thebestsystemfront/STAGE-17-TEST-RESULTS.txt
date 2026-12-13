@@ -1,0 +1,34 @@
+Stage 17 test results — Node v22.16.0
+Baseline domain suites: 2322 permission checks, 268 organisation service checks,
+17 demo seed, 59 routes/scope, 39 agent permissions, 15 export checks,
+21 Stage 13, 40 Stage 14, 26 Stage 15, 27 Stage 16. All passed.
+Stage 17: 22 checks passed. Total 2856 checks, zero reported failures.
+Stage 16 schema assertion updated to version 3 (expected upgrade); other prior checks unchanged.
+TypeScript compiler API parsed all 91 application JS/JSX files; zero parse diagnostics or missing relative static imports. Browser acceptance script passed node --check, not executed.
+Full Next.js build and Playwright browser acceptance NOT RUN: supplied archive contains app/public/tests, but no root application manifest or installed Next.js/React/SheetJS/Playwright application dependencies.
+IndexedDB transaction tests used fake-indexeddb, not real Chromium.
+
+Stage 17 check output:
+PASS upgrade existing v2 database preserves sequences and history
+PASS same timestamp imports have distinct batch IDs and original numbers
+PASS retry same submission does not allocate, insert or broadcast twice
+PASS same submission with different content rejected
+PASS simultaneous same submission across connections is idempotent
+PASS failed import rolls back batch, rows, history and sequence; retry succeeds
+PASS phone normalization preserves leading zeros and country distinctions
+PASS duplicate count is per incoming record; same-row two fields not a duplicate
+PASS warnings include same-team archived/general records and exclude foreign team
+PASS duplicates import unchanged and independently numbered
+PASS legacy inferred provenance flagged and explicit confirmation required
+PASS legacy exact operation groups distinguished even if timestamps coincide
+PASS transfer 300 rows, then archive 1000 dataset members only
+PASS hidden dataset rows blocked for edits, transfer, stale export and agent lookup
+PASS general member still searchable and editable while source batch archived
+PASS restore batch preserves individual exclusion; restore row while batch archived stays hidden
+PASS multiple batches archive/restore together, audit retained
+PASS cross-team, agent and super-agent archive actions denied
+PASS guard conflict blocks entire archive on preview and commit
+PASS stale preview rejected; direct stale row write cannot undo archive
+PASS archived row duplicate warning still reported
+PASS general direct import records get batch metadata, cannot archive general membership
+22 Stage 17 checks passed
