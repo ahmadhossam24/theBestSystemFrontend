@@ -1,0 +1,53 @@
+Stage 16 — test report (Node v22.16.0)
+
+2322 checks passed, 0 failed
+memory: 130 passed, 0 failed
+indexeddb: 130 passed, 0 failed
+268 passed, 0 failed
+ALL TESTS PASSED
+17 passed, 0 failed
+59 passed, 0 failed
+39 passed, 0 failed
+15 passed, 0 failed
+21 stage 13 checks passed
+40 stage 14 checks passed
+26 Stage 15 domain checks passed
+BENCH 5000 rows × 16 columns: filter options + search + filter + page, median 3.27 ms; min 1.41 ms; max 5.07 ms (7 runs, Node v22.16.0)
+BENCH 20000 rows × 16 columns: filter options + search + filter + page, median 6.68 ms; min 6.09 ms; max 10.34 ms (7 runs, Node v22.16.0)
+27 Stage 16 checks passed
+
+Total domain checks: 2834 (2807 previous + 27 new).
+
+PASS v1 database upgrades without losing rows/history and creates unique composite index
+PASS first authorized query backfills entire team, including hidden or unopened tables
+PASS repeat migration idempotent; original IDs, values and timestamps unchanged
+PASS team sequences independent
+PASS migration is deterministic on reversed input with missing dates and stable ID tie
+PASS same row number in dataset, general and history
+PASS simultaneous imports across distinct IndexedDB connections allocate unique ranges
+PASS invalid event rolls back rows and high-water atomically
+PASS number not recycled after sample row cleanup
+PASS no client-supplied permanent number or duplicate ID on import
+PASS update cannot change number or team and cannot recreate deleted row
+PASS unique DB index independently rejects duplicate number
+PASS service import returns committed numbers, ignores malicious preview number fields
+PASS service edit and transfer preserve number, ID, assignment and origin
+PASS lookup prefers current membership, otherwise another accessible table
+PASS wrong-team link, signed-out, foreign team access and nonexistent row denied
+PASS hidden-only row cannot be found or opened in history via another table
+PASS strict row number parsing
+PASS reference/link include team and permanent number; no contact details
+PASS default ascending row number and descending header sort
+PASS column sort deterministic, blank last both directions, tie by ascending row number
+PASS hidden or removed sort column falls back to row number
+PASS filtering, sorting, paging and range navigation retain record numbers
+PASS sort preference normalization keeps existing display prefs
+PASS sequence exhaustion fails safely
+PASS two users with different sort/filter views resolve the same reference
+PASS multi-team demo-style insert allocates independent ranges in one transaction
+27 Stage 16 checks passed
+
+Static parsing: 89 application JS/JSX modules, no syntax diagnostics or missing relative static imports. TypeScript parser used for syntax only; no production build.
+UI browser test: NOT RUN — application root package manifest and Next.js/React/Playwright JS dependencies absent from archive.
+Isolated real Chromium storage test: ATTEMPTED, BLOCKED — Page.goto net::ERR_BLOCKED_BY_ADMINISTRATOR on local HTTP origin. Not a pass.
+Stage 16 acceptance remains pending on owner machine.

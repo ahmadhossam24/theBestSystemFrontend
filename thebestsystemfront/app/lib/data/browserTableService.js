@@ -1,4 +1,13 @@
-import { getRowsForTable, getRow, getHistory, putRows } from './db.js';
+import { getRowsForTable, getRow, getHistory, putRows, ensureRowNumbers, getRowByNumber } from './db.js';
 import { createTableService } from './tableService.js';
+// Successful migration is cached for this table catalog in this page instance.
+// A changed catalog or failed migration triggers a fresh scan. Imports still
+// allocate and check high-water within their own IndexedDB transaction.
+const prepared=new Map();
+const prepare=tables=>{
+  const key=JSON.stringify(tables.map(t=>[t.id,t.teamId]).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0));
+  if(!prepared.has(key))prepared.set(key,ensureRowNumbers(tables).catch(e=>{prepared.delete(key);throw e;}));
+  return prepared.get(key);
+};
 // Browser-only adapter. Notifications are same-instance, not cross-tab or server events.
-export const browserTableService = createTableService({queryRows:getRowsForTable,getRow,getHistory,commit:putRows});
+export const browserTableService = createTableService({queryRows:getRowsForTable,getRow,getHistory,commit:putRows,prepare,getRowByNumber});

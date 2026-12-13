@@ -2,19 +2,21 @@
 // IndexedDB storage for ROWS and ROW HISTORY.
 // (Table definitions stay in localStorage — see setup-table/hooks/useTables.js)
 //
-// Database "ops-data-v1"
+// Database "ops-data-v1" (schema version 2)
 //   store "rows"     key: id
 //        indexes:  byDataset (datasetTableId)  byGeneral (generalTableId)  bySample (sample)
 //        NOTE: IndexedDB leaves a record OUT of an index when that field is null/
 //        undefined, which is exactly what we want: a row with no general table
 //        simply isn't in "byGeneral".
 //   store "history"  key: id        index: byRow (rowId)
+//   store "rowSequences" key: teamId, highWater; unique rows.byTeamNumber [teamId,rowNumber]
 //
 // Every function returns a Promise. Nothing here knows about columns or UI.
 // ---------------------------------------------------------------------------
 
+import { planRowNumbers } from "./rowIdentity.js";
 const DB_NAME = "ops-data-v1";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 
 export const INDEX_FOR_TABLE_TYPE = { dataset: "byDataset", general: "byGeneral" };
 
@@ -27,6 +29,7 @@ export function openDb() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
+      let blocked = false;
 
       req.onupgradeneeded = () => {
         const db = req.result;
@@ -36,17 +39,21 @@ export function openDb() {
           rows.createIndex("byGeneral", "generalTableId");
           rows.createIndex("bySample", "sample");
         }
+        if (!db.objectStoreNames.contains("rowSequences")) db.createObjectStore("rowSequences", { keyPath: "teamId" });
+        const rowStore = req.transaction.objectStore("rows");
+        if (!rowStore.indexNames.contains("byTeamNumber")) rowStore.createIndex("byTeamNumber", ["teamId", "rowNumber"], { unique: true });
         if (!db.objectStoreNames.contains("history")) {
           const history = db.createObjectStore("history", { keyPath: "id" });
           history.createIndex("byRow", "rowId");
         }
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => { const db=req.result; if(blocked){db.close();return;} db.onversionchange=()=>{db.close();dbPromise=null;}; resolve(db); };
       req.onerror = () => {
         dbPromise = null;
         reject(req.error);
       };
       req.onblocked = () => {
+        blocked = true;
         dbPromise = null;
         reject(new Error("Database upgrade blocked — close other tabs of this app and retry."));
       };
@@ -95,27 +102,57 @@ export async function countRowsForTable(tableId) {
 
 // Insert or replace many rows (and their history events) in ONE transaction
 // (all-or-nothing).
-export async function putRows(rows, events = []) {
+export async function putRows(rows, events = [], tables = null, mode = "import") {
+  if (tables) return numberedWrite(rows, events, tables, mode);
   const db = await openDb();
   const tx = db.transaction(["rows", "history"], "readwrite");
   const rowStore = tx.objectStore("rows");
   const historyStore = tx.objectStore("history");
   const done = txDone(tx);
   try {
-    rows.forEach((r) => rowStore.put(r));
+    for (const r of rows) {
+      const old=await wrap(rowStore.get(r.id));
+      if(old?.rowNumber!=null||r.rowNumber!=null) throw new Error("Numbered rows require a scoped write.");
+      rowStore.put(r);
+    }
     events.forEach((e) => historyStore.put(e));
   } catch (error) {
     // IndexedDB can throw synchronously (e.g. invalid key). Abort queued writes too.
-    tx.abort();
+    try { tx.abort(); } catch {}
     await done.catch(() => {});
     throw error;
   }
   await done;
 }
 
+// Migration, allocation, sequence high-water and history commit share the same
+// readwrite transaction. IndexedDB serializes overlapping transactions across tabs.
+async function numberedWrite(incoming, events, tables, mode = "migration") {
+  const db=await openDb();
+  const tx=db.transaction(['rows','history','rowSequences'],'readwrite');
+  const done=txDone(tx);done.catch(()=>{});
+  const rows=tx.objectStore('rows'), history=tx.objectStore('history'), seq=tx.objectStore('rowSequences');
+  try {
+    const [existing,counters]=await Promise.all([
+      mode==='update'?Promise.all(incoming.map(r=>wrap(rows.get(r.id)))):wrap(rows.getAll()),wrap(seq.getAll())]);
+    if(mode==='update'&&existing.some(r=>!r||!Number.isSafeInteger(r.rowNumber)))throw Error('Row no longer exists or has no permanent number. Reload the table.');
+    if(mode==='import'){const ids=new Set(existing.map(r=>r.id));if(incoming.some(r=>ids.has(r.id)))throw Error('Import row ID already exists. Retry the import.');}
+    const plan=planRowNumbers(existing,incoming,tables,Object.fromEntries(counters.map(s=>[s.teamId,s.highWater])));
+    for(const row of [...plan.migrated,...plan.committed])rows.put(row);
+    for(const [teamId,highWater] of Object.entries(plan.counters))seq.put({teamId,highWater});
+    for(const event of events)history.put(event);
+    await done;
+    return plan.committed;
+  }catch(e){try{tx.abort();}catch{}await done.catch(()=>{});throw e;}
+}
+export const ensureRowNumbers=tables=>numberedWrite([],[],tables);
+export async function getRowByNumber(teamId,rowNumber){
+  const db=await openDb();return wrap(db.transaction('rows','readonly').objectStore('rows').index('byTeamNumber').get([teamId,rowNumber]));
+}
+
 // One edit = the changed row + its history event, saved together or not at all.
-export async function saveRowWithEvent(row, event) {
-  return putRows([row], [event]);
+export async function saveRowWithEvent(row, event, tables = null) {
+  return putRows([row], [event], tables, "update");
 }
 
 // How many temporary sample rows exist (all tables).

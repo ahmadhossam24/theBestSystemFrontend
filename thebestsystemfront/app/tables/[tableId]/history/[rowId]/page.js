@@ -34,7 +34,7 @@ export default function RowHistoryPage() {
   const row=table&&current.status==='ready'?current.result.value:null;
   const events=row?.events||[];
   const historyReady=current.status==='ready'||current.status==='missing';
-  const backHref=table?`/tables/${table.id}`:'/';
+  const backHref=table?`/tables/${table.id}${row?.rowNumber?`?team=${encodeURIComponent(table.teamId)}&row=${row.rowNumber}`:""}`:'/';
 
   return (
     <div>
@@ -45,7 +45,7 @@ export default function RowHistoryPage() {
       <h1 className="text-xl font-semibold text-slate-800">Transaction history</h1>
       {table && row && (
         <p className="mb-6 mt-1 text-sm text-slate-400">
-          {row.header || `Row ${rowId}`}
+          {row.rowNumber?`Row #${row.rowNumber}`:`Row ${rowId}`}{row.header?` · ${row.header}`:""}
         </p>
       )}
 

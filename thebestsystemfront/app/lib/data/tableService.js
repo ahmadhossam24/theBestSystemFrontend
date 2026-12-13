@@ -7,6 +7,7 @@ import { makeEditEvent } from './history.js';
 import { planBulkEdit } from './bulk.js';
 import { planTransfer } from './transfer.js';
 import { buildImportedRows } from './xlsxImport.js';
+import { validRowNumber } from './rowIdentity.js';
 import { matchingRows } from './tableView.js';
 import { exportColumns, tableToAoa } from './xlsxExport.js';
 
@@ -34,17 +35,19 @@ export function projectCells(scope, rows, datasetFilter, cellIds) {
   return rows.filter(r=>isRowInTable(r,scope.table)).map(r=>cols.map(c=>String(getCellValue(r,c,scope.tables)??'')));
 }
 const unavailable = () => failure('forbidden','This table is not available to you.');
-// Keep the existing time-prefixed row ID scheme: IndexedDB orders equal
-// index keys by primary key, and random UUIDs would reorder imported rows.
+// Keep the existing time-prefixed internal ID scheme. Display ordering is now
+// independent of these IDs and uses permanent team-local row numbers.
 const defaultId = (kind) => newRowId().replace(/^r_/, `${kind}_`);
-// repo: queryRows(table), getRow(id), getHistory(id), commit(rows,events)
+// repo: queryRows(table), getRow(id), getHistory(id), commit(rows,events,tables,mode)
+// optional prepare(tables), getRowByNumber(teamId,number) for browser identity migration
 // guard receives a complete plan and context before committing. Stage 20 replaces this
 // seam with transactional enforcement; the current check is NOT an atomic lock.
 export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guard=()=>success(null)}={}) {
   const listeners=new Set();
   const notify=event=>{ for(const listener of listeners) {try {listener(event);} catch { /* committed write is still successful */ }} };
   const safely=async fn=>{try{return await fn();}catch(e){return failure('storage',e?.message||'Storage operation failed.');}};
-  const scopedRows=async scope=>(await repo.queryRows(scope.table)).filter(r=>isRowInTable(r,scope.table));
+  const prepare=scope=>repo.prepare?.(scope.tables);
+  const scopedRows=async scope=>(await repo.queryRows(scope.table)).filter(r=>isRowInTable(r,scope.table)&&(!r.teamId||r.teamId===scope.table.teamId));
   const columnFor=(s,c)=>displayColumns(s,c.datasetFilter).find(x=>x.cellId===c.cellId);
   // Serialize commands within this service instance so two rapid local edits read
   // the previous committed result. No cross-tab locking; Stage 20 is still required.
@@ -52,18 +55,31 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
   const enqueue=fn=>{const result=tail.then(fn);tail=result.then(()=>undefined,()=>undefined);return result;};
   return {
     subscribe(listener) {listeners.add(listener);return ()=>listeners.delete(listener);},
-    query(ctx,tableId) {return safely(async()=>{const s=openTable(ctx,tableId);return s?success(await scopedRows(s)):unavailable();});},
+    query(ctx,tableId) {return safely(async()=>{const s=openTable(ctx,tableId);if(!s)return unavailable();await prepare(s);return success(await scopedRows(s));});},
+    findRow(ctx,tableId,number,teamId) {return safely(async()=>{
+      const s=openTable(ctx,tableId);if(!s||teamId&&teamId!==s.table.teamId)return unavailable();
+      if(!validRowNumber(number))return failure('invalid','Enter a positive whole row number.');
+      await prepare(s);
+      const allowed=[s.table,...s.tables.filter(t=>t.id!==tableId).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)].filter(t=>openTable(ctx,t.id));
+      const indexed=repo.getRowByNumber?await repo.getRowByNumber(s.table.teamId,number):null;
+      for(const t of allowed){const candidates=repo.getRowByNumber?(indexed?[indexed]:[]):await repo.queryRows(t);
+        const row=candidates.find(r=>r.rowNumber===number&&r.teamId===s.table.teamId&&isRowInTable(r,t));
+        if(row)return success({rowId:row.id,rowNumber:number,tableId:t.id,teamId:t.teamId});}
+      return failure('not_found','Row not available in this team.');
+    });},
     history(ctx,tableId,rowId) {return safely(async()=>{
       const s=openTable(ctx,tableId); if(!s)return unavailable();
+      await prepare(s);
       const row=await repo.getRow(rowId);
-      if(!row || !s.tables.some(t=>isRowInTable(row,t)))return failure('not_found','This row no longer exists.');
+      if(!row || (row.teamId&&row.teamId!==s.table.teamId) || !s.tables.some(t=>isRowInTable(row,t)&&openTable(ctx,t.id)))return failure('not_found','This row no longer exists.');
       const visible=displayColumns(s,null);
       const header=visible.filter(c=>['landline','name'].includes(c.key)&&!c.ownerTableId).map(c=>getCellValue(row,c,s.tables)).filter(Boolean).join(' · ');
       const events=(await repo.getHistory(rowId)).filter(e=>lifecycleEventVisibleTo(s.perms,s.user,s.table,s.tables,ctx.globalsByTeam?.[s.table.teamId],e));
-      return success({rowId:row.id,header,events});
+      return success({rowId:row.id,rowNumber:row.rowNumber,header,events});
     });},
     exportView(ctx,command) {return safely(async()=>{
       const s=openTable(ctx,command.tableId);if(!s||!s.caps.export)return unavailable();
+      await prepare(s);
       const {datasetFilter,search,filters={},includeDeleted}=command;
       let rows=Array.isArray(command.rows)?command.rows.filter(r=>isRowInTable(r,s.table)):await scopedRows(s);
       const columns=displayColumns(s,datasetFilter);
@@ -76,6 +92,7 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       if(!ctx)return unavailable();
       const s=openTable(ctx,c.tableId);if(!s)return unavailable();
       const {table,tables,user,caps}=s;
+      await prepare(s);
       const action=c.type, by=user.displayName||'', date=now(),at=date.toISOString();
       if(!['edit','bulkEdit','transfer','import'].includes(action))return failure('invalid','Unknown operation.');
       if(!caps[action==='edit'?'editCells':action])return unavailable();
@@ -94,7 +111,7 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
         plan={...fresh,nextRows:fresh.rows};
       } else {
         const one=action==='edit'?await repo.getRow(c.rowId):null;
-        const rows=action==='edit'?(one&&isRowInTable(one,table)?[one]:[]):await scopedRows(s);
+        const rows=action==='edit'?(one&&isRowInTable(one,table)&&(!one.teamId||one.teamId===table.teamId)?[one]:[]):await scopedRows(s);
         const ids=action==='edit'?[c.rowId]:[...new Set(c.ids||[])];
         const availableIds=new Set(rows.map(r=>r.id));
         if(ids.some(id=>!availableIds.has(id)))return failure('not_found','One or more rows are no longer in this table.');
@@ -122,7 +139,8 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       if(!verdict?.ok)return verdict||failure('blocked','Operation blocked.');
       if(plan.nextRows.length){
         onPrepared?.(plan);
-        await repo.commit(plan.nextRows,plan.events);
+        const committed=await repo.commit(plan.nextRows,plan.events,tables,action==='import'?'import':'update');
+        if(Array.isArray(committed)){plan.nextRows=committed;if(action==='import')plan.rows=committed;}
         notify({type:action,tableId:table.id,teamId:table.teamId,rowIds:plan.nextRows.map(r=>r.id),operationId});
       }
       return success({...plan,operationId});

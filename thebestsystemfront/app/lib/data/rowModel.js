@@ -4,6 +4,8 @@
 // One row is stored exactly once:
 // {
 //   id:              "r_...",
+//   teamId, rowNumber: immutable team-local identity allocated by the storage adapter,
+//                      not by previews or createRow. Legacy rows backfilled on first scoped access.
 //   datasetTableId:  "tbl_..." | null   the ONE dataset table it appears in (set at upload, never changes)
 //   generalTableId:  "tbl_..." | null   the ONE general table it appears in (null = none yet)
 //   values:  { landline, name, contactPhone, uploadDate, agent, feedback, agentNotes, <shared keys> }

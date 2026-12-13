@@ -5,7 +5,7 @@ export const clampWidth=n=>Math.max(90,Math.min(600,Math.round(n)));
 export function normalizePrefs(raw){
   const widths=Object.create(null);
   for(const [k,v] of Object.entries(raw?.widths||{}))if(typeof v==='number'&&Number.isFinite(v))widths[k]=clampWidth(v);
-  return {pageSize:PAGE_SIZES.includes(raw?.pageSize)?raw.pageSize:50,density:raw?.density==='compact'?'compact':'normal',widths};
+  return {pageSize:PAGE_SIZES.includes(raw?.pageSize)?raw.pageSize:50,density:raw?.density==='compact'?'compact':'normal',widths,sort:typeof raw?.sort?.cellId==='string'&&['asc','desc'].includes(raw.sort.direction)?{cellId:raw.sort.cellId,direction:raw.sort.direction}:{cellId:'@rowNumber',direction:'asc'}};
 }
 export const widthFor=(prefs,id)=>Object.hasOwn(prefs.widths,id)&&typeof prefs.widths[id]==='number'?prefs.widths[id]:160;
 export const prefsKey=(userId,tableId)=>`ops-grid-v1:${JSON.stringify([userId,tableId])}`;

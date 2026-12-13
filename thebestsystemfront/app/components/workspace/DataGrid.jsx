@@ -3,11 +3,13 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import EditableCell from '../EditableCell';
 import {getCellValue} from '../../lib/data/rowModel.js';
+import {ROW_NUMBER_SORT,sortRows} from '../../lib/data/tableView.js';
+import {rowReference,rowLinkPath} from '../../lib/data/rowIdentity.js';
 import {projectCells} from '../../lib/data/tableService.js';
 import {PAGE_SIZES,clampWidth,widthFor,sameCell,cellKey,rangeBounds,moveCell,pageForRow,toTSV,validateSinglePaste} from './gridLogic.js';
 import './grid.css';
-export default function DataGrid({table,tables,rows,loading,view,selection,editCell,scope,prefs,setPrefs}){
-  const {columns,canEditCol,pageRows,visibleRows,rangeStart,safePage,setPage,datasetFilter,deferredSearch,filters}=view;
+export default function DataGrid({table,tables,rows,loading,view,selection,editCell,scope,prefs,setPrefs,jump}){
+  const {columns,canEditCol,pageRows,visibleRows,safePage,setPage,datasetFilter,deferredSearch,filters,sort}=view;
   const {selected,pageAllSelected,pageSomeSelected,togglePage,toggleRow}=selection;
   const [active,setActive]=useState(null),[anchor,setAnchor]=useState(null),[editing,setEditing]=useState(null),[message,setMessage]=useState('');
   const refs=useRef(new Map()),pendingFocus=useRef(null),scroll=useRef(null),resize=useRef(null),pendingScroll=useRef(null);
@@ -27,6 +29,13 @@ export default function DataGrid({table,tables,rows,loading,view,selection,editC
     pendingFocus.current=ref;const page=pageForRow(visibleRows,ref.rowId,prefs.pageSize,safePage);if(page!==safePage)setPage(page);
     const el=refs.current.get(cellKey(ref));if(el&&page===safePage){el.focus({preventScroll:true});pendingFocus.current=null;el.scrollIntoView({block:'nearest',inline:'nearest'});}
   };
+  // Navigation waits for the requested row to be in the filtered result.
+  const handledJump=useRef(null);
+  useEffect(()=>{if(jump&&jump!==handledJump.current&&!loading&&columns.length&&rowIndex.has(jump.rowId)&&!editing){handledJump.current=jump;focusCell({rowId:jump.rowId,cellId:columns[0].cellId});}},[jump,loading,rowIndex,columns,editing]);
+  const changeSort=cellId=>{if(editing){setMessage('Finish editing before sorting.');return;}const next={cellId,direction:sort.cellId===cellId&&sort.direction==='asc'?'desc':'asc'};setPrefs(p=>({...p,sort:next}));setAnchor(active);const sorted=sortRows(visibleRows,columns,tables,next);pendingScroll.current=active?.rowId;setPage(pageForRow(sorted,active?.rowId,prefs.pageSize,1));};
+  const sortLabel=id=>sort.cellId===id?(sort.direction==='asc'?'ascending':'descending'):'none';
+  const sortMark=id=>sort.cellId===id?(sort.direction==='asc'?' ↑':' ↓'):' ↕';
+  const copyReference=async(row,link=false)=>{const team=scope.team||{id:table.teamId};const value=link?new URL(rowLinkPath(table,row),window.location.origin).href:rowReference(team,row);try{await navigator.clipboard.writeText(value);setMessage(link?'Row link copied.':'Row reference copied.');}catch{setMessage(`Clipboard unavailable. ${value}`);}};
   const startEdit=(ref,col)=>{if(loading||!canEditCol(col))return;setActive(ref);setAnchor(ref);setEditing(ref);};
   const closeEditor=(ref)=>{
     const fn=(move)=>{setEditing(old=>sameCell(old,ref)?null:old);if(move){const next=move==='stay'?ref:moveCell(visibleRows,columns,ref,move.key,move.shift);focusCell(next||ref);pendingFocus.current=next||ref;}};
@@ -56,22 +65,22 @@ export default function DataGrid({table,tables,rows,loading,view,selection,editC
       <button className="ops-grid-button" onClick={()=>copy(false)} disabled={!bounds}>Copy cells{bounds?` (${bounds.r1-bounds.r0+1} × ${bounds.c1-bounds.c0+1})`:""}</button>
       <button className="ops-grid-button" onClick={()=>copy(true)} disabled={!selected.size}>Copy selected rows{selected.size?` (${selected.size})`:""}</button>
       <button className="ops-grid-button" onClick={()=>setPrefs(p=>({...p,widths:{}}))}>Reset widths</button>
-      <span className="text-xs text-slate-500">Click to select · Shift-click or Shift+arrows for range · Enter/F2 or double-click to edit</span>
+      <span className="text-xs text-slate-500">Click to select · Shift-click or Shift+arrows for range · Enter/F2 to edit · Click row # to copy reference</span>
     </div>
     <p role="status" className="text-xs text-slate-600 min-h-4">{message}</p>
     <div ref={scroll} className={`ops-grid-scroll ${prefs.density==='compact'?'ops-grid-compact':''}`}>
-      <table className="ops-grid-table text-left" style={{width:100+columns.reduce((n,c)=>n+(widthFor(prefs,c.cellId)),0)+72}} onCopy={onCopy} aria-label={table.name}>
-        <colgroup><col style={{width:100}}/>{columns.map(c=><col key={c.cellId} style={{width:widthFor(prefs,c.cellId)}}/>)}<col style={{width:72}}/></colgroup>
-        <thead><tr><th className="ops-grid-ref"><input type="checkbox" aria-label="Select all rows on this page" checked={pageAllSelected} ref={el=>{if(el)el.indeterminate=!pageAllSelected&&pageSomeSelected;}} onChange={e=>togglePage(e.target.checked)} disabled={!pageRows.length}/> <span title="Temporary position in the current view; not a permanent reference">Pos.</span></th>
-          {columns.map(c=><th key={c.cellId} title={c.label} className={c.fromDataset?'ops-grid-dataset':''}><span>{c.label}</span>{c.fromDataset&&<small>from {c.datasetName}</small>}<span role="separator" aria-orientation="vertical" aria-label={`Resize ${c.label}`} aria-valuemin={90} aria-valuemax={600} aria-valuenow={widthFor(prefs,c.cellId)} tabIndex={0} className="ops-grid-resize" onPointerDown={e=>beginResize(e,c)} onPointerMove={e=>{if(resize.current?.id===c.cellId&&e.currentTarget.hasPointerCapture(e.pointerId))setWidth(c.cellId,resize.current.w+e.clientX-resize.current.x);}} onLostPointerCapture={()=>{resize.current=null;}} onKeyDown={e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();setWidth(c.cellId,(widthFor(prefs,c.cellId))+(e.key==='ArrowLeft'?-10:10));}}}/></th>)}<th>Actions</th></tr></thead>
-        <tbody>{pageRows.map((row,i)=><tr key={row.id} className={selected.has(row.id)?'ops-grid-row-selected':''}>
-          <td className="ops-grid-ref"><input type="checkbox" aria-label="Select row" checked={selected.has(row.id)} onChange={e=>toggleRow(row.id,e.target.checked,e.nativeEvent.shiftKey)}/> <span>{rangeStart+i}</span></td>
+      <table className="ops-grid-table text-left" style={{width:130+columns.reduce((n,c)=>n+(widthFor(prefs,c.cellId)),0)+120}} onCopy={onCopy} aria-label={table.name}>
+        <colgroup><col style={{width:130}}/>{columns.map(c=><col key={c.cellId} style={{width:widthFor(prefs,c.cellId)}}/>)}<col style={{width:120}}/></colgroup>
+        <thead><tr><th className="ops-grid-ref" aria-sort={sortLabel(ROW_NUMBER_SORT)}><input type="checkbox" aria-label="Select all rows on this page" checked={pageAllSelected} ref={el=>{if(el)el.indeterminate=!pageAllSelected&&pageSomeSelected;}} onChange={e=>togglePage(e.target.checked)} disabled={!pageRows.length}/> <span title="Permanent team-wide row number"><button type="button" onClick={()=>changeSort(ROW_NUMBER_SORT)} disabled={!!editing} aria-label="Sort by row number">Row #{sortMark(ROW_NUMBER_SORT)}</button></span></th>
+          {columns.map(c=><th key={c.cellId} title={c.label} aria-sort={sortLabel(c.cellId)} className={c.fromDataset?'ops-grid-dataset':''}><button type="button" className="ops-grid-sort" disabled={!!editing} onClick={()=>changeSort(c.cellId)} aria-label={`Sort by ${c.label}`}>{c.label}{sortMark(c.cellId)}</button>{c.fromDataset&&<small>from {c.datasetName}</small>}<span role="separator" aria-orientation="vertical" aria-label={`Resize ${c.label}`} aria-valuemin={90} aria-valuemax={600} aria-valuenow={widthFor(prefs,c.cellId)} tabIndex={0} className="ops-grid-resize" onPointerDown={e=>beginResize(e,c)} onPointerMove={e=>{if(resize.current?.id===c.cellId&&e.currentTarget.hasPointerCapture(e.pointerId))setWidth(c.cellId,resize.current.w+e.clientX-resize.current.x);}} onLostPointerCapture={()=>{resize.current=null;}} onKeyDown={e=>{if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();setWidth(c.cellId,(widthFor(prefs,c.cellId))+(e.key==='ArrowLeft'?-10:10));}}}/></th>)}<th>Actions</th></tr></thead>
+        <tbody>{pageRows.map((row)=><tr key={row.id} className={selected.has(row.id)?'ops-grid-row-selected':''}>
+          <td className="ops-grid-ref"><input type="checkbox" aria-label="Select row" checked={selected.has(row.id)} onChange={e=>toggleRow(row.id,e.target.checked,e.nativeEvent.shiftKey)}/> <button type="button" className="ops-grid-row-number" title="Copy permanent row reference" aria-label={`Copy row ${row.rowNumber} reference`} data-row-number={row.rowNumber} disabled={!row.rowNumber} onClick={()=>copyReference(row)}>{row.rowNumber??"—"}</button></td>
           {columns.map((c,j)=>{const ref={rowId:row.id,cellId:c.cellId},k=cellKey(ref),v=getCellValue(row,c,tables),editable=canEditCol(c),isEditing=editable&&sameCell(editing,ref),r=rowIndex.get(row.id),inRange=bounds&&r>=bounds.r0&&r<=bounds.r1&&j>=bounds.c0&&j<=bounds.c1;
             const opts=c.type==='choices'?[...new Set(['',...(c.options||[]),v])]:[];
             return <td key={c.cellId} ref={el=>{if(el)refs.current.set(k,el);else refs.current.delete(k);}} tabIndex={sameCell(tabCell,ref)?0:-1} aria-label={`${c.label}: ${v||'empty'}${editable?'':' (read-only)'}`} className={`ops-grid-cell ${inRange?'ops-grid-range':''} ${sameCell(active,ref)?'ops-grid-active':''}`} title={String(v??'')} onFocus={e=>{if(e.target===e.currentTarget&&!sameCell(active,ref)&&!pendingFocus.current){setActive(ref);setAnchor(ref);}}} onPointerDown={e=>{if(e.button===0&&!isEditing&&!e.target.closest('input,select,textarea'))e.preventDefault();}} onClick={e=>{if(!e.target.closest('input,select,textarea')&&!isEditing){focusCell(ref,e.shiftKey);}}} onDoubleClick={e=>{if(!e.target.closest('input,select,textarea'))startEdit(ref,c);}} onKeyDown={e=>onKey(e,ref,c)} onPaste={e=>onPaste(e,ref,row,c)} data-cell-id={c.cellId} data-row-id={row.id}>
               {isEditing?<EditableCell label={c.label} value={v} type={c.type==='choices'?'select':c.type==='date'?'date':'text'} options={opts} onSave={nv=>editCell(row,c,nv)} onClose={closeEditor(ref)} onError={setMessage}/>:<span className={`ops-grid-value ${editable?'text-slate-700':'text-slate-500'}`}>{v===''||v==null?<span className="text-slate-300">—</span>:v}</span>}
             </td>;})}
-          <td className="text-center"><Link href={`/tables/${table.id}/history/${row.id}`} title="Transaction history" aria-label="Transaction history">🕒</Link></td>
+          <td className="text-center"><Link href={`/tables/${table.id}/history/${row.id}`} title="Transaction history" aria-label="Transaction history">🕒</Link> <button type="button" title="Copy row link" aria-label={`Copy row ${row.rowNumber} link`} disabled={!row.rowNumber} onClick={()=>copyReference(row,true)}>🔗</button></td>
         </tr>)}{!pageRows.length&&<tr><td colSpan={columns.length+2} className="text-center text-slate-400 py-10">{loading?'Loading rows…':rows.length?'No rows match your search or filters.':'No rows in this table yet.'}</td></tr>}</tbody>
       </table>
     </div>

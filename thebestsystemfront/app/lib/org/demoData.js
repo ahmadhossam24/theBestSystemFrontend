@@ -115,6 +115,6 @@ export async function seedDemoData(demoOrg, byName = "Admin") {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(tables));
   localStorage.setItem(GLOBAL_STORAGE_KEY, JSON.stringify({ byTeam }));
   localStorage.setItem(PERMS_KEY, JSON.stringify(perms));
-  await putRows(allRows, allEvents);
+  await putRows(allRows, allEvents, tables);
   return summary;
 }

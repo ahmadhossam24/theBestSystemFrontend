@@ -1,4 +1,4 @@
-.ops-grid-scroll{max-height:65vh;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;overscroll-behavior:contain;scroll-padding-top:48px;scroll-padding-left:100px}
+.ops-grid-scroll{max-height:65vh;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;overscroll-behavior:contain;scroll-padding-top:48px;scroll-padding-left:130px}
 .ops-grid-table{table-layout:fixed;border-collapse:separate;border-spacing:0;font-size:14px;color:#334155}
 .ops-grid-table th,.ops-grid-table td{border-right:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;padding:6px 8px;overflow:hidden;white-space:nowrap;background:#fff}
 .ops-grid-table th{position:sticky;top:0;z-index:3;background:#f1f5f9;font-size:12px;font-weight:600;text-transform:uppercase;padding:10px 12px 10px 8px;text-overflow:ellipsis}
@@ -17,3 +17,9 @@
 .ops-grid-resize:hover,.ops-grid-resize:focus-visible{background:#93c5fd;outline:1px solid #2563eb}
 .ops-grid-button{border:1px solid #cbd5e1;border-radius:6px;padding:4px 8px;background:white;color:#334155}
 .ops-grid-button:disabled{opacity:.45;cursor:not-allowed}
+
+.ops-grid-sort{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;cursor:pointer}
+.ops-grid-sort:focus-visible,.ops-grid-ref button:focus-visible{outline:2px solid #2563eb}
+
+.ops-grid-row-number{cursor:pointer;color:#334155;font-weight:500;font-variant-numeric:tabular-nums}
+.ops-grid-row-number:hover{text-decoration:underline;color:#1d4ed8}

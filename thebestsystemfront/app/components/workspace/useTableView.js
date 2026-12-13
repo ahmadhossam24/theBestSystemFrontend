@@ -5,8 +5,8 @@ import {activeFilters,buildFilterOptions,filterRows,filterableColumns} from '../
 import {visibleColumns} from '../../lib/data/agentPerms.js';
 import {withAgentOptions} from '../../lib/data/agents.js';
 import {editableColumn} from '../../lib/data/tableService.js';
-import {datasetRows,paginateRows} from '../../lib/data/tableView.js';
-export function useTableView({tableId,table,tables,user,perms,agents,rows,scope,pageSize}) {
+import {datasetRows,paginateRows,sortRows,effectiveSort} from '../../lib/data/tableView.js';
+export function useTableView({tableId,table,tables,user,perms,agents,rows,scope,pageSize,sort}) {
   const [datasetFilter, setDatasetFilter] = useState(""); // "" = all, NO_DATASET, or a dataset table id
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
@@ -37,8 +37,8 @@ export function useTableView({tableId,table,tables,user,perms,agents,rows,scope,
   const filterOptions = useMemo(() => buildFilterOptions(filterCols, typeRows, tables), [filterCols, typeRows, tables]);
 
   const visibleRows = useMemo(
-    () => filterRows(typeRows, columns, tables, deferredSearch, filters),
-    [typeRows, columns, tables, deferredSearch, filters]
+    () => sortRows(filterRows(typeRows, columns, tables, deferredSearch, filters),columns,tables,sort),
+    [typeRows, columns, tables, deferredSearch, filters,sort]
   );
 
   const activeCount = activeFilters(filters, columns).length;
@@ -53,5 +53,5 @@ export function useTableView({tableId,table,tables,user,perms,agents,rows,scope,
     setDatasetFilter("");
   };
 
-  return {datasetFilter,setDatasetFilter,datasetTables,search,setSearch,deferredSearch,filters,setFilters,filtersOpen,setFiltersOpen,page,setPage,columns,canEditCol,importColumns,filterCols,filterOptions,visibleRows,activeCount,anythingActive,totalPages,safePage,pageRows,rangeStart,rangeEnd,clearAll};
+  return {sort:effectiveSort(sort,columns),datasetFilter,setDatasetFilter,datasetTables,search,setSearch,deferredSearch,filters,setFilters,filtersOpen,setFiltersOpen,page,setPage,columns,canEditCol,importColumns,filterCols,filterOptions,visibleRows,activeCount,anythingActive,totalPages,safePage,pageRows,rangeStart,rangeEnd,clearAll};
 }
