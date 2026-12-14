@@ -1,0 +1,224 @@
+
+=== perm.test.mjs
+2322 checks passed, 0 failed
+
+=== service.test.mjs
+memory: 130 passed, 0 failed
+indexeddb: 130 passed, 0 failed
+
+268 passed, 0 failed
+
+ALL TESTS PASSED
+=== seed ===
+17 passed, 0 failed
+=== routes ===
+59 passed, 0 failed
+=== perms.data ===
+39 passed, 0 failed
+=== export ===
+15 passed, 0 failed
+=== Stage 13 ===
+PASS legacy definitions normalize without deletion metadata
+PASS count custom includes moved extras and deduplicates same underlying row
+PASS shared count limited to team
+PASS custom deletion retains metadata and original value, retires key
+PASS restore reuses original key and data
+PASS new same-name column gets fresh blank key
+PASS same-name restore collision rejected
+PASS fixed key cannot be restored or purged via builder
+PASS shared deletion propagates to every table of team
+PASS shared restore reuses key and data
+PASS shared restore blocked by active custom label
+PASS all three admin roles allowed within scope, worker roles and wrong team denied
+PASS reset active permissions preserves deleted hidden setting on restore
+PASS deleted history hidden from agents and super agents, admin can see recoverable event
+PASS export opt-in adds correct deleted values and headers, default excludes
+PASS purge intent disallows restore and export
+PASS failure writing durable intent never starts purge
+PASS failure during purge leaves pending marker; no finalization
+PASS failure finalizing after committed purge leaves recoverable pending intent; retry is idempotent
+PASS purge removes exact owner values from all relevant rows and redacts old/new history
+PASS shared purge scoped to team, history redacted only for shared key
+21 stage 13 checks passed
+=== Stage 14 ===
+PASS director: permitted same-team query
+PASS director: role-scoped foreign table query
+PASS branchAdmin: permitted same-team query
+PASS branchAdmin: role-scoped foreign table query
+PASS teamAdmin: permitted same-team query
+PASS teamAdmin: role-scoped foreign table query
+PASS superAgent: permitted same-team query
+PASS superAgent: role-scoped foreign table query
+PASS agent: permitted same-team query
+PASS agent: role-scoped foreign table query
+PASS signed out and unknown roles denied
+PASS team worker denied even with stale visible-team list
+PASS all-hidden table denied
+PASS hidden column excluded from actual grid search and copy projection
+PASS choice/date/dataset filters and page bounds
+PASS selection uses IDs across pages, no mutation of prior set
+PASS agent edits allowed column with deterministic audit metadata
+PASS no-op edit writes no event
+PASS read-only hidden system and nonexistent columns denied
+PASS wrong row membership and cross-team row denied
+PASS custom column edit applies only to correct dataset owner
+PASS director: admin-only bulk and import
+PASS branchAdmin: admin-only bulk and import
+PASS teamAdmin: admin-only bulk and import
+PASS superAgent: admin-only bulk and import
+PASS agent: admin-only bulk and import
+PASS bulk changes, unchanged, and dataset-specific skip counts
+PASS import preserves text phones, manual assignment, own extras, ignores stale fields
+PASS transfer copy preserves dataset; move preserves extras; any agent can transfer
+PASS transfer rejects dataset, foreign team and current table destinations
+PASS history scoped and filtered, including heading and deleted column values
+PASS export mirrors filters and preserves leading zeros; agent export denied
+PASS Stage 13 deleted export opt-in and pending purge exclusion preserved
+PASS guard rejects all affected rows without any write or event
+PASS storage errors typed; no success notification on failed commit
+PASS commit notification is post-write, unsubscribe works, listener failure isolated
+PASS rapid same-instance edits preserve previous committed cell
+PASS real IndexedDB adapter atomically stores rows/history, returns authorized query
+PASS queued mutation resolves fresh context before execution
+PASS IndexedDB synchronous invalid event aborts queued row write
+40 stage 14 checks passed
+=== Stage 15 ===
+PASS page size choices retain legacy 10 and add 50/100/200
+PASS 10 per page: first, last, out-of-range and empty
+PASS 50 per page: first, last, out-of-range and empty
+PASS 100 per page: first, last, out-of-range and empty
+PASS 200 per page: first, last, out-of-range and empty
+PASS changing page size preserves anchored row
+PASS preference defaults and corrupt data
+PASS widths clamp and persist independently
+PASS user/table preferences have collision-resistant separate keys
+PASS cell identity distinguishes table-specific keys
+PASS arrows move by current displayed order with safe edge clamp
+PASS Tab and Shift+Tab wrap across rows and pages; exit at edges
+PASS Enter after edit moves down; Shift+Enter moves up
+PASS removed or hidden cells cannot navigate or define a range
+PASS rectangular ranges work in both directions across pages
+PASS ranges follow identity after ordering changes
+PASS single-cell copy preserves leading zeros and exact raw value
+PASS TSV copy preserves blank cells and order
+PASS TSV escaping for tabs, newlines and quotes
+PASS single text paste keeps leading zeros and spaces
+PASS range and multiline paste rejected, including CRLF
+PASS choice paste only allows configured, blank, or existing orphan value
+PASS strict date paste, leap days and blank
+PASS actual clipboard projection rejects hidden columns and foreign row IDs
+PASS read-only visible values remain copyable but cannot be edited
+PASS copy of a hidden-only range yields no value
+26 Stage 15 domain checks passed
+BENCH 5000 rows × 16 columns: filter options + search + filter + page, median 5.32 ms; min 1.93 ms; max 9.17 ms (7 runs, Node v22.16.0)
+BENCH 20000 rows × 16 columns: filter options + search + filter + page, median 10.27 ms; min 8.78 ms; max 15.73 ms (7 runs, Node v22.16.0)
+=== Stage 16 ===
+PASS v1 database upgrades without losing rows/history and creates unique composite index
+PASS first authorized query backfills entire team, including hidden or unopened tables
+PASS repeat migration idempotent; original IDs, values and timestamps unchanged
+PASS team sequences independent
+PASS migration is deterministic on reversed input with missing dates and stable ID tie
+PASS same row number in dataset, general and history
+PASS simultaneous imports across distinct IndexedDB connections allocate unique ranges
+PASS invalid event rolls back rows and high-water atomically
+PASS number not recycled after sample row cleanup
+PASS no client-supplied permanent number or duplicate ID on import
+PASS update cannot change number or team and cannot recreate deleted row
+PASS unique DB index independently rejects duplicate number
+PASS service import returns committed numbers, ignores malicious preview number fields
+PASS service edit and transfer preserve number, ID, assignment and origin
+PASS lookup prefers current membership, otherwise another accessible table
+PASS wrong-team link, signed-out, foreign team access and nonexistent row denied
+PASS hidden-only row cannot be found or opened in history via another table
+PASS strict row number parsing
+PASS reference/link include team and permanent number; no contact details
+PASS default ascending row number and descending header sort
+PASS column sort deterministic, blank last both directions, tie by ascending row number
+PASS hidden or removed sort column falls back to row number
+PASS filtering, sorting, paging and range navigation retain record numbers
+PASS sort preference normalization keeps existing display prefs
+PASS sequence exhaustion fails safely
+PASS two users with different sort/filter views resolve the same reference
+PASS multi-team demo-style insert allocates independent ranges in one transaction
+27 Stage 16 checks passed
+=== Stage 17 ===
+PASS upgrade existing v2 database preserves sequences and history
+PASS same timestamp imports have distinct batch IDs and original numbers
+PASS retry same submission does not allocate, insert or broadcast twice
+PASS same submission with different content rejected
+PASS simultaneous same submission across connections is idempotent
+PASS failed import rolls back batch, rows, history and sequence; retry succeeds
+PASS phone normalization preserves leading zeros and country distinctions
+PASS duplicate count is per incoming record; same-row two fields not a duplicate
+PASS warnings include same-team archived/general records and exclude foreign team
+PASS duplicates import unchanged and independently numbered
+PASS legacy inferred provenance flagged and explicit confirmation required
+PASS legacy exact operation groups distinguished even if timestamps coincide
+PASS transfer 300 rows, then archive 1000 dataset members only
+PASS hidden dataset rows blocked for edits, transfer, stale export and agent lookup
+PASS general member still searchable and editable while source batch archived
+PASS restore batch preserves individual exclusion; restore row while batch archived stays hidden
+PASS multiple batches archive/restore together, audit retained
+PASS cross-team, agent and super-agent archive actions denied
+PASS guard conflict blocks entire archive on preview and commit
+PASS stale preview rejected; direct stale row write cannot undo archive
+PASS archived row duplicate warning still reported
+PASS general direct import records get batch metadata, cannot archive general membership
+22 Stage 17 checks passed
+=== Stage 18 ===
+PASS Cairo cutoff: November/December and Jan 1 midnight, not UTC midnight
+PASS leap year and year boundary windows
+PASS legacy dates use trustworthy transfer or direct upload, never updatedAt
+PASS import preserves assignment and number; direct general import records entry
+PASS dataset-only direct Trash forbidden for all roles
+PASS first transfer allowed for assigned-to-other agent; dataset stays visible
+PASS same-target is no-op, timestamp unchanged
+PASS retransfer requires explicit confirmation and a fresh date
+PASS stale confirmation after destination changes is rejected
+PASS Trash is general-only, history and destination kept, same record
+PASS only scoped admins can browse Trash/history/export and restore
+PASS agent retransfer from dataset removes Trash only with confirmation
+PASS restore original date, no rejuvenation, archive state independent
+PASS general-only row survives Trash and remains included in duplicate/column storage scope
+PASS restore to alternative target gives new entry date, stale second restore blocked
+PASS destination computed read-only, filterable and hidden table masked
+PASS seed historical and unknown records, infer matching history without rewriting old timestamps
+PASS strict active window independent of edit date and general date
+PASS historical date query and unknown filter, read-only and admin only
+PASS ordinary direct history, lookup and export cannot bypass age; explicit admin history works
+PASS Jan 1 cutoff removes November general entry even if edited recently
+PASS transaction CAS rejects stale update after intervening Trash transfer
+PASS mutation guard blocks Trash even for admin
+23 Stage 18 checks passed
+=== Stage 19 ===
+PASS no published view; admin draft has no side effects
+PASS Prioritize matches first, retains other eligible rows, deterministic ties
+PASS no archive, date, foreign team, or individual exclusion bypass
+PASS agent sees same published order, author, mode and revision
+PASS Focus excludes nonmatching; personal search remains independent
+PASS one active view per table; other tables and teams unaffected
+PASS non-admins cannot publish, clear or inspect audit
+PASS out-of-scope admin cannot publish; branch admin and director in scope allowed
+PASS two separate IndexedDB connections racing publish: exactly one wins
+PASS stale clear and publish conflict; clear increments revision and tombstone remains
+PASS audit tracks actor, clear, and only committed revisions
+PASS local commit notifications, no notification on conflict
+PASS hidden predicate redacts entire publication, including instruction and revision
+PASS deleted filter column invalidates view instead of weakening it
+PASS changed configured choices invalidate publication
+PASS hidden sort field redacts order, hidden search field redacts search
+PASS unrelated hidden field does not block a simple feedback filter
+PASS restricted destination dependencies are not exposed
+PASS invalid mode, field, choice, date, sort, dataset selector rejected
+PASS valid date and existing orphan choice; dynamic unassigned agent option
+PASS general dataset-type selector in Prioritize retains nonmatching records
+PASS active editor retains current row and ordering with updated values, then applies result
+PASS mandatory eligibility and permission revocation override editing snapshot
+PASS access changes during asynchronous publish reject command
+PASS published descending sort applies inside both priority groups
+PASS team export preserves supplied view order, rechecks active membership, and keeps nonmatching dataset types
+26 Stage 19 checks passed
+100 sources checked, 0 errors
+
+Full Next.js build and Playwright: NOT EXECUTED (root package manifest and Next.js/React/Playwright unavailable).
+IndexedDB tests use fake-indexeddb. Browser acceptance script syntax checked only.

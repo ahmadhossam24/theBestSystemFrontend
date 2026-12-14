@@ -145,7 +145,7 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       const current=await scopedRows(s),byId=new Map(current.map(r=>[r.id,r]));
       let rows=Array.isArray(command.rows)?command.rows.map(r=>byId.get(r.id)).filter(Boolean):current;
       const columns=displayColumns(s,datasetFilter);
-      rows=matchingRows(rows,columns,s.tables,{datasetFilter,search,filters});
+      if(!command.projectionOnly)rows=matchingRows(rows,columns,s.tables,{datasetFilter,search,filters});
       const cols=exportColumns(columns,s.table,s.tables,ctx.globalsByTeam||{},includeDeleted,datasetFilter);
       return success(tableToAoa(cols,rows,(r,c)=>getCellValue(r,c,s.tables)));
     });},

@@ -5,6 +5,8 @@ import {useTableRows} from '../../lib/data/useTableRows.js';
 import {bulkColumns} from '../../lib/data/bulk.js';
 import {transferTargets} from '../../lib/data/transfer.js';
 import {countSampleRows,deleteSampleRows} from '../../lib/data/db.js';
+import TeamWorkingView from './TeamWorkingView';
+import {useTeamWorkingView} from './useTeamWorkingView.js';
 import {useTableView} from './useTableView.js';
 import {useRowSelection} from './useRowSelection.js';
 import {useTableCommands} from './useTableCommands.js';
@@ -28,7 +30,9 @@ export default function TableWorkspace({scope,ctx}) {
   const lifecycleToken=JSON.stringify([table.columns,tables.map(t=>[t.id,t.columns,t.deletedColumns]),ctx.globalsByTeam[table.teamId]?.deletedColumns,perms,user.role]);
   const {rows,setRows,loading,error,reload,windowKey}=useTableRows(table,ctx,lifecycleToken);
   const [prefs,setPrefs]=useGridPreferences(user.id,tableId);
-  const view=useTableView({tableId,table,tables,user,perms,agents,rows,scope,pageSize:prefs.pageSize,sort:prefs.sort});
+  const teamView=useTeamWorkingView(ctx,scope);
+  const [editingSnapshot,setEditingSnapshot]=useState(null);
+  const view=useTableView({tableId,table,tables,user,perms,agents,rows,scope,pageSize:prefs.pageSize,sort:prefs.sort,teamView,ctx,editingSnapshot});
   const selection=useRowSelection({tableId,...view});
   const commands=useTableCommands({ctx,table,team,view,selection,setRows,reload,loading});
   const {notice,actionError,bulkBusy,editCell}=commands;
@@ -44,7 +48,8 @@ export default function TableWorkspace({scope,ctx}) {
     <TableToolbar {...commands} table={table} isGeneral={isGeneral} caps={caps} loading={loading} visibleRows={visibleRows} rows={rows} importColumns={view.importColumns} team={team} user={user} duplicatePreview={duplicatePreview} onBatches={()=>setBatchDialog({})}/>
     <div className="mb-3 flex flex-wrap items-center gap-2 text-sm"><span className="text-slate-500">Active rows: current and previous calendar months (Cairo).</span>{caps.export&&<><button className="ops-grid-button" onClick={()=>setLifecycle('historical')}>Historical data</button><button className="ops-grid-button" onClick={()=>setLifecycle('trash')}>Team Trash</button></>}</div>
     {lifecycle&&caps.export&&<LifecycleManager key={lifecycle} kind={lifecycle} table={table} ctx={ctx} onClose={()=>setLifecycle(null)} onChanged={async()=>{clearSelection();await reload();}}/>}
-    <TableViewControls isGeneral={isGeneral} view={view}/>
+    <TeamWorkingView state={teamView} view={view} admin={caps.import} editing={!!editingSnapshot}/>
+    {!view.teamMode&&<TableViewControls isGeneral={isGeneral} view={view}/>}
     <Suspense fallback={null}><RowNavigator scope={scope} ctx={ctx} view={view} rows={rows} loading={loading} onJump={setJump}/></Suspense>
     {notice && <p role="status" className="mb-3 rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{notice}</p>}
     {user.role==='director'&&leftoverSamples>0&&<p className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -55,7 +60,7 @@ export default function TableWorkspace({scope,ctx}) {
     {caps.import&&!isGeneral&&selected.size>0&&<button className="ops-grid-button mb-3" disabled={loading||bulkBusy} onClick={()=>setBatchDialog({ids:[...selected]})}>Archive selected dataset rows ({selected.size})</button>}
     {batchDialog&&caps.import&&<BatchManager table={table} ctx={ctx} initialIds={batchDialog.ids} onClose={()=>setBatchDialog(null)} onChanged={async()=>{clearSelection();await reload();}}/>}
     {(error||actionError||sampleError)&&<p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">{error||actionError||sampleError}</p>}
-    <DataGrid table={table} tables={tables} rows={rows} loading={loading} view={view} selection={selection} editCell={editCell} scope={{...scope,team}} prefs={prefs} setPrefs={setPrefs} jump={jump} windowKey={windowKey}/>
+    <DataGrid table={table} tables={tables} rows={rows} loading={loading} view={view} selection={selection} editCell={editCell} scope={{...scope,team}} prefs={prefs} setPrefs={setPrefs} jump={jump} windowKey={windowKey} onEditingChange={ref=>setEditingSnapshot(ref?{rowId:ref.rowId,ids:view.visibleRows.map(r=>r.id),teamMode:view.teamMode,published:view.published}:null)}/>
     <TablePagination page={safePage} totalPages={totalPages} rangeStart={rangeStart} rangeEnd={rangeEnd} total={visibleRows.length} onPageChange={setPage}/>
   </div>;
 }

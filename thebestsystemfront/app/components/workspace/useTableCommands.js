@@ -53,7 +53,7 @@ export function useTableCommands({ctx,table,team,view,selection,setRows,reload,l
   };
   const exportView=async()=>{
     setExporting(true);
-    try{const aoa=unwrap(await service.exportView(ctx,{tableId:table.id,datasetFilter:view.datasetFilter,search:view.deferredSearch,filters:view.filters,includeDeleted,rows:view.visibleRows}));
+    try{const aoa=unwrap(await service.exportView(ctx,{tableId:table.id,datasetFilter:view.datasetFilter,search:view.teamMode?"":view.deferredSearch,filters:view.teamMode?{}:view.filters,projectionOnly:view.teamMode,includeDeleted,rows:view.visibleRows}));
       await downloadWorkbook([{name:table.name,aoa}],`${safeFileName(`${team?.name||'team'}-${table.name}`)}-${stampForFile()}.xlsx`);
     }catch(e){setActionError(`Export failed: ${e.message}`);}finally{setExporting(false);}
   };

@@ -41,7 +41,7 @@ export default function RowNavigator({scope,ctx,view,rows,loading,onJump}){
       <input id="go-row-number" aria-label="Go to row number" inputMode="numeric" value={number} onChange={e=>setNumber(e.target.value)} className="w-24 rounded-lg border border-slate-200 px-2 py-1.5" placeholder="344"/>
       <button className="ops-grid-button" disabled={busy||loading}>Go</button>
     </form>
-    {excluded&&<><span className="text-slate-600">Row #{pending.rowNumber} is not in the current view.</span><button className="ops-grid-button" onClick={()=>view.clearAll()}>Clear personal filters and go</button><button className="ops-grid-button" onClick={()=>setPending(null)}>Cancel</button></>}
+    {excluded&&<><span className="text-slate-600">Row #{pending.rowNumber} is not in the current view.</span><button className="ops-grid-button" onClick={()=>view.teamMode?view.openPersonal():view.clearAll()}>{view.teamMode?"Open Personal view":"Clear personal filters and go"}</button><button className="ops-grid-button" onClick={()=>setPending(null)}>Cancel</button></>}
     {other&&<button className="ops-grid-button" onClick={()=>router.push(`/tables/${encodeURIComponent(other.tableId)}?${new URLSearchParams({team:teamId,row:String(other.rowNumber)})}`)}>Open matching table</button>}
     <span role="status" className="text-xs text-slate-600">{busy?'Finding row…':notice}</span>
   </div>;

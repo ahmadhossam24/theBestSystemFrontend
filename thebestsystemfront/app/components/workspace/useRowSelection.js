@@ -1,11 +1,12 @@
 "use client";
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,useMemo} from 'react';
 import {rangeIds,updateSelection} from './selection.js';
-export function useRowSelection({tableId,visibleRows,pageRows,datasetFilter,deferredSearch,filters}) {
-  const [selected,setSelected]=useState(()=>new Set());
+export function useRowSelection({tableId,visibleRows,pageRows,datasetFilter,deferredSearch,filters,viewKey}) {
+  const [stored,setSelected]=useState(()=>new Set());
   const anchorRef=useRef(null);
-  useEffect(()=>{setSelected(new Set());anchorRef.current=null;},[tableId,datasetFilter,deferredSearch,filters]);
+  useEffect(()=>{setSelected(new Set());anchorRef.current=null;},[tableId,datasetFilter,deferredSearch,filters,viewKey]);
   useEffect(()=>{const available=new Set(visibleRows.map(r=>r.id));setSelected(old=>{const next=new Set([...old].filter(id=>available.has(id)));return next.size===old.size?old:next;});},[visibleRows]);
+  const selected=useMemo(()=>{const available=new Set(visibleRows.map(r=>r.id));return new Set([...stored].filter(id=>available.has(id)));},[stored,visibleRows]);
   const pageAllSelected = pageRows.length > 0 && pageRows.every((r) => selected.has(r.id));
   const pageSomeSelected = pageRows.some((r) => selected.has(r.id));
 
