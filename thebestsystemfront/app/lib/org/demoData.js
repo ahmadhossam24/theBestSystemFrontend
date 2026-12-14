@@ -77,13 +77,13 @@ export async function seedDemoData(demoOrg, byName = "Admin") {
         [gKey]: pick(g.columns[0].options),
         ...over.values,
       };
-      return createRow({ datasetTableId: table.id, values, extras: {} });
+      return createRow({ datasetTableId: table.id, values, extras: {}, now:new Date(`${values.uploadDate.slice(0,10)}T09:00:00+02:00`).toISOString() });
     };
 
     const rejRows = Array.from({ length: 24 }, (_, i) => makeRow(rej, i));
     const leadRows = Array.from({ length: 12 }, (_, i) => makeRow(leads, i));
     // 8 of the rejection rows were "transferred" to Accepts: the SAME row now also sits in that general table
-    rejRows.slice(0, 8).forEach((r) => (r.generalTableId = acc.id));
+    rejRows.slice(0, 8).forEach((r) => {r.generalTableId=acc.id;r.generalEnteredAt=new Date().toISOString();r.generalEntrySource="demo";});
 
     for (const [t, rows] of [[rej, rejRows], [leads, leadRows]]) rows.forEach((r) => allEvents.push(makeUploadEvent({ rowId: r.id, by: byName, table: t, note: "demo-data.xlsx" })));
     rejRows.slice(0, 8).forEach((r) => allEvents.push(makeTransferEvent({ rowId: r.id, by: cfg.agents[0], table: rej, from: null, to: acc, mode: "copy" })));

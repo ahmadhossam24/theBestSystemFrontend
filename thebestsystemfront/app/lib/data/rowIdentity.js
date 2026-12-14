@@ -33,7 +33,8 @@ export function planRowNumbers(existing,incoming,tables,counters={}) {
   const committed=incoming.map(row=>{
     if(!row.id||seen.has(row.id))throw Error('Duplicate or missing row ID in write.');seen.add(row.id);
     const teamId=teamOf(row);if(!teamId)throw Error('Cannot determine row team.');
-    if(![row.datasetTableId,row.generalTableId].some(Boolean)||[row.datasetTableId,row.generalTableId].some(id=>id&&teamByTable.get(id)!==teamId))throw Error('Row membership is outside its team catalog.');
+    if((![row.datasetTableId,row.generalTableId].some(Boolean)&&!row.trash)||[row.datasetTableId,row.generalTableId].some(id=>id&&teamByTable.get(id)!==teamId))throw Error('Row membership is outside its team catalog.');
+    if(row.trash&&(row.generalTableId||teamByTable.has(row.trash.previousTableId)&&teamByTable.get(row.trash.previousTableId)!==teamId))throw Error("Invalid Trash membership.");
     const previous=migrated.get(row.id)||old.get(row.id);
     if(previous){if(teamOf(previous)!==teamId||!validRowNumber(previous.rowNumber))throw Error('Cannot change row identity.');
       if(row.rowNumber!=null&&row.rowNumber!==previous.rowNumber)throw Error('Cannot change permanent row number.');

@@ -89,6 +89,8 @@ export function describeEvent(e) {
       return `${e.by} changed ${e.columnLabel} from ${q(e.from)} to ${q(e.to)}`;
     case "bulk-edit":
       return `${e.by} changed ${e.columnLabel} from ${q(e.from)} to ${q(e.to)} (bulk change of ${Number(e.bulkCount || 1).toLocaleString()} rows)`;
+    case "trash": return `${e.by} moved this row to Trash from ${e.fromTableName || "its previous table"}`;
+    case "restoreTrash": return `${e.by} restored this row from Trash to ${e.toTableName}`;
     case "transfer":
       return e.mode === "move"
         ? `${e.by} moved this row from ${e.fromTableName || "its previous table"} to ${e.toTableName}`

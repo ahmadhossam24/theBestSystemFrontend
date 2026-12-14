@@ -2,9 +2,9 @@
 import {validateSinglePaste} from './workspace/gridLogic.js';
 import {useCellDraft} from './workspace/useCellDraft.js';
 // Only rendered during edit mode; display/focus/range state belongs to the grid.
-export default function EditableCell({value,type='text',options=[],onSave,onClose,label,onError}){
+export default function EditableCell({value,type='text',options=[],onSave,onClose,label,onError,onDraftChange}){
   const {draft,setDraft,inputRef,commit,cancel}=useCellDraft(value,onSave,onClose);
-  const props={ref:inputRef,value:draft,'aria-label':label,onChange:e=>setDraft(e.target.value),onBlur:()=>commit(null),onPaste:e=>{const text=e.clipboardData.getData('text/plain');const result=validateSinglePaste(text,{type:type==='select'?'choices':type,options},value);if(!result.ok){e.preventDefault();onError?.(result.message);}else if(type!=='text'){e.preventDefault();setDraft(result.value);onError?.('');}},onKeyDown:e=>{
+  const props={ref:inputRef,value:draft,'aria-label':label,onChange:e=>{setDraft(e.target.value);onDraftChange?.(e.target.value); },onBlur:()=>commit(null),onPaste:e=>{const text=e.clipboardData.getData('text/plain');const result=validateSinglePaste(text,{type:type==='select'?'choices':type,options},value);if(!result.ok){e.preventDefault();onError?.(result.message);}else if(type!=='text'){e.preventDefault();setDraft(result.value);onDraftChange?.(result.value);onError?.('');}},onKeyDown:e=>{
     if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel();}
     if(e.key==='Enter'||e.key==='Tab'){
       e.stopPropagation();

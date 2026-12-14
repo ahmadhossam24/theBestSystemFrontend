@@ -72,7 +72,7 @@ export const canEditColumn = (perms, user, pageTableId, col) => modeFor(perms, u
 export function tableVisibleTo(perms, user, table, cols) {
   if (!user) return false;
   if (user.role !== "agent") return true;
-  return cols.some((c) => modeFor(perms, user, table.id, c) !== "hidden");
+  return cols.some((c) => c.cellId !== "@currentDestination" && modeFor(perms, user, table.id, c) !== "hidden");
 }
 
 // A history event about a column the agent can't see must not leak its old/new values.

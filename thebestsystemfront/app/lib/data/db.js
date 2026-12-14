@@ -14,6 +14,7 @@
 // Every function returns a Promise. Nothing here knows about columns or UI.
 // ---------------------------------------------------------------------------
 
+import {migrateGeneralEntry} from "./lifecycle.js";
 import { legacyBatches, planBatchMutation } from "./uploadBatches.js";
 import { isRowInTable } from "./rowModel.js";
 import { planRowNumbers } from "./rowIdentity.js";
@@ -100,13 +101,14 @@ export async function countRowsForTable(tableId) {
   const tx = db.transaction("rows", "readonly");
   const store = tx.objectStore("rows");
   const [a, b] = await Promise.all([wrap(store.index("byDataset").count(tableId)), wrap(store.index("byGeneral").count(tableId))]);
-  return a + b;
+  const all=await wrap(store.getAll());
+  return a + b + all.filter(r=>r.trash?.previousTableId===tableId).length;
 }
 
 // Insert or replace many rows (and their history events) in ONE transaction
 // (all-or-nothing).
-export async function putRows(rows, events = [], tables = null, mode = "import", batch = null) {
-  if (tables) return numberedWrite(rows, events, tables, mode, batch);
+export async function putRows(rows, events = [], tables = null, mode = "import", batch = null, expected = null) {
+  if (tables) return numberedWrite(rows, events, tables, mode, batch, expected);
   const db = await openDb();
   const tx = db.transaction(["rows", "history"], "readwrite");
   const rowStore = tx.objectStore("rows");
@@ -130,7 +132,7 @@ export async function putRows(rows, events = [], tables = null, mode = "import",
 
 // Migration, allocation, sequence high-water and history commit share the same
 // readwrite transaction. IndexedDB serializes overlapping transactions across tabs.
-async function numberedWrite(incoming, events, tables, mode = "migration", batch = null) {
+async function numberedWrite(incoming, events, tables, mode = "migration", batch = null, expected = null) {
   const db=await openDb();
   const tx=db.transaction(['rows','history','rowSequences','uploadBatches'],'readwrite');
   const done=txDone(tx);done.catch(()=>{});
@@ -147,12 +149,19 @@ async function numberedWrite(incoming, events, tables, mode = "migration", batch
     const [existing,counters]=await Promise.all([
       mode==='update'?Promise.all(incoming.map(r=>wrap(rows.get(r.id)))):wrap(rows.getAll()),wrap(seq.getAll())]);
     if(mode==='update'&&existing.some(r=>!r||!Number.isSafeInteger(r.rowNumber)))throw Error('Row no longer exists or has no permanent number. Reload the table.');
+    if(mode==='update'&&expected){const prior=new Map(expected.map(r=>[r.id,JSON.stringify(r)]));if(existing.some(r=>prior.get(r.id)!==JSON.stringify(r)))throw Error('Record changed since review. Reload and confirm again.');}
     if(mode==='update')for(let i=0;i<incoming.length;i++){
       const old=existing[i],next=incoming[i];
       if((old.batchId||null)!==(next.batchId||null)||!!old.datasetBatchArchived!==!!next.datasetBatchArchived||JSON.stringify(old.datasetExcluded||null)!==JSON.stringify(next.datasetExcluded||null))throw Error('Dataset archive state changed. Reload the table and retry.');
     }
     if(mode==='import'){const ids=new Set(existing.map(r=>r.id));if(incoming.some(r=>ids.has(r.id)))throw Error('Import row ID already exists. Retry the import.');}
     const plan=planRowNumbers(existing,incoming,tables,Object.fromEntries(counters.map(s=>[s.teamId,s.highWater])));
+    if(mode==='migration'){
+      const scoped=new Set(tables.map(t=>t.id)), migrated=new Map(plan.migrated.map(r=>[r.id,r]));
+      for(const old of existing){const row=migrated.get(old.id)||old;if(!scoped.has(row.generalTableId)||Object.hasOwn(row,'generalEnteredAt'))continue;
+        const next=migrateGeneralEntry(row,await wrap(history.index('byRow').getAll(row.id)));if(next!==row)migrated.set(row.id,next);}
+      plan.migrated=[...migrated.values()];
+    }
     for(const row of [...plan.migrated,...plan.committed])rows.put(row);
     for(const [teamId,highWater] of Object.entries(plan.counters))seq.put({teamId,highWater});
     for(const event of events)history.put(event);
@@ -236,7 +245,7 @@ export async function renameAssignee(oldName, newName) {
 // For shared columns the supplied table IDs must be the complete scoped team.
 const owns = (o, key) => Object.prototype.hasOwnProperty.call(o || {}, key);
 export function columnValuesBag(row, spec, tableIds) {
-  if (!tableIds.includes(row.datasetTableId) && !tableIds.includes(row.generalTableId)) return null;
+  if (!tableIds.includes(row.datasetTableId) && !tableIds.includes(row.generalTableId) && !tableIds.includes(row.trash?.previousTableId)) return null;
   return spec.ownerTableId ? (tableIds.includes(spec.ownerTableId) ? row.extras?.[spec.ownerTableId] : null) : row.values;
 }
 export async function countColumnValues(tableIds, specs) {
@@ -258,7 +267,7 @@ export async function purgeColumnValues(tableIds, specs) {
   const rows = tx.objectStore('rows');
   const history = tx.objectStore('history');
   const [records, events] = await Promise.all([wrap(rows.getAll()), wrap(history.getAll())]);
-  const ids = new Set(records.filter(r => tableIds.includes(r.datasetTableId) || tableIds.includes(r.generalTableId)).map(r => r.id));
+  const ids = new Set(records.filter(r => tableIds.includes(r.datasetTableId) || tableIds.includes(r.generalTableId) || tableIds.includes(r.trash?.previousTableId)).map(r => r.id));
   for (const row of records) {
     let changed = false;
     for (const s of specs) {
@@ -300,7 +309,7 @@ export async function getBatchSnapshot(table) {
 }
 export async function teamRowsForDuplicates(teamId,tables){
   const db=await openDb(), all=await wrap(db.transaction('rows','readonly').objectStore('rows').getAll()),ids=new Set(tables.filter(t=>t.teamId===teamId).map(t=>t.id));
-  return all.filter(r=>(!r.teamId||r.teamId===teamId)&&(ids.has(r.datasetTableId)||ids.has(r.generalTableId)));
+  return all.filter(r=>(!r.teamId||r.teamId===teamId)&&(ids.has(r.datasetTableId)||ids.has(r.generalTableId)||!!r.trash&&r.teamId===teamId));
 }
 export async function commitBatchMutation(table,command,actor,at,operationId,expectedToken){
   const db=await openDb(),tx=db.transaction(['rows','history','uploadBatches'],'readwrite');

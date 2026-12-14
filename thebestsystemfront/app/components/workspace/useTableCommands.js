@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {browserTableService as service} from '../../lib/data/browserTableService.js';
 import {unwrap} from '../../lib/data/tableService.js';
-import {isRowInTable} from '../../lib/data/rowModel.js';
+import {TRASH_ID,activeMembership,activeWindow} from '../../lib/data/lifecycle.js';
 import {downloadWorkbook,safeFileName,stampForFile} from '../../lib/data/xlsxExport.js';
 // Cell drafts still live in EditableCell. This controller owns committing them,
 // optimistic updates, error recovery, and other workspace actions.
@@ -16,7 +16,7 @@ export function useTableCommands({ctx,table,team,view,selection,setRows,reload,l
   const execute=(command,options)=>service.mutate(()=>mounted.current?current.current:null,{tableId:table.id,datasetFilter:view.datasetFilter,...command},options).then(unwrap);
   const replace=(plan,filter=false)=>{
     const byId=new Map(plan.nextRows.map(r=>[r.id,r]));
-    setRows(prev=>{const next=prev.map(r=>byId.get(r.id)||r);return filter?next.filter(r=>isRowInTable(r,table)):next;});
+    setRows(prev=>{const next=prev.map(r=>byId.get(r.id)||r);const window=activeWindow();return filter?next.filter(r=>activeMembership(r,table,window)):next;});
   };
   const editCell=async(row,col,value)=>{
     if(loading||!view.canEditCol(col)||!view.columns.some(c=>c.cellId===col.cellId))return;
@@ -39,8 +39,12 @@ export function useTableCommands({ctx,table,team,view,selection,setRows,reload,l
   };
   const transferSelected=async(targetId)=>{
     setBulkBusy(true);
-    try{const plan=await execute({type:'transfer',ids:[...selection.selected],targetId});replace(plan,true);
-      const target=ctx.tables.find(t=>t.id===targetId),bits=[];
+    try{const command={type:'transfer',tableId:table.id,ids:[...selection.selected],targetId};
+      const preview=unwrap(await service.previewTransfer(current.current,command));
+      const target=targetId===TRASH_ID?{name:'Trash'}:ctx.tables.find(t=>t.id===targetId);
+      if(preview.requiresConfirmation&&!window.confirm(`Move ${preview.count} row(s) to ${target?.name||'destination'}?\nCurrent destination(s): ${preview.destinations.map(d=>`${d.name}: ${d.count}`).join(', ')}.\nOriginal dataset memberships stay unchanged.`))return;
+      const plan=await execute({...command,previewToken:preview.token});replace(plan,true);await reload();
+      const bits=[];
       if(plan.copied)bits.push(`${plan.copied.toLocaleString()} now also shown there`);
       if(plan.moved)bits.push(`${plan.moved.toLocaleString()} moved`);
       if(plan.unchanged)bits.push(`${plan.unchanged.toLocaleString()} already in it`);

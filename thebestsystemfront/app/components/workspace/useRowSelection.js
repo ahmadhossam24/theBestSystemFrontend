@@ -5,6 +5,7 @@ export function useRowSelection({tableId,visibleRows,pageRows,datasetFilter,defe
   const [selected,setSelected]=useState(()=>new Set());
   const anchorRef=useRef(null);
   useEffect(()=>{setSelected(new Set());anchorRef.current=null;},[tableId,datasetFilter,deferredSearch,filters]);
+  useEffect(()=>{const available=new Set(visibleRows.map(r=>r.id));setSelected(old=>{const next=new Set([...old].filter(id=>available.has(id)));return next.size===old.size?old:next;});},[visibleRows]);
   const pageAllSelected = pageRows.length > 0 && pageRows.every((r) => selected.has(r.id));
   const pageSomeSelected = pageRows.some((r) => selected.has(r.id));
 

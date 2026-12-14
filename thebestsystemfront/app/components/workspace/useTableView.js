@@ -2,9 +2,8 @@
 import {useDeferredValue,useEffect,useMemo,useState} from 'react';
 import {NO_DATASET,resolveColumns} from '../../lib/data/rowModel.js';
 import {activeFilters,buildFilterOptions,filterRows,filterableColumns} from '../../lib/data/filtering.js';
-import {visibleColumns} from '../../lib/data/agentPerms.js';
 import {withAgentOptions} from '../../lib/data/agents.js';
-import {editableColumn} from '../../lib/data/tableService.js';
+import {editableColumn,displayColumns} from '../../lib/data/tableService.js';
 import {datasetRows,paginateRows,sortRows,effectiveSort} from '../../lib/data/tableView.js';
 export function useTableView({tableId,table,tables,user,perms,agents,rows,scope,pageSize,sort}) {
   const [datasetFilter, setDatasetFilter] = useState(""); // "" = all, NO_DATASET, or a dataset table id
@@ -23,9 +22,8 @@ export function useTableView({tableId,table,tables,user,perms,agents,rows,scope,
     }
   }, [datasetFilter, datasetTables]);
 
-  const allColumns = useMemo(() => (table ? withAgentOptions(resolveColumns(table, tables, datasetFilter), agents) : []), [table, tables, datasetFilter, agents]);
   // agents only get the columns an admin left visible; everything below (search, filters, grid) uses this list
-  const columns = useMemo(() => (table ? visibleColumns(perms, user, table.id, allColumns) : []), [perms, user, table, allColumns]);
+  const columns = useMemo(() => (table ? withAgentOptions(displayColumns(scope,datasetFilter),agents) : []), [table,tables,perms,user,datasetFilter,agents]);
   const canEditCol = (c) => editableColumn(scope, c);
   // Excel headers are matched against the table's OWN columns (a direct upload has no dataset type).
   const importColumns = useMemo(() => (table ? withAgentOptions(resolveColumns(table, tables, null), agents) : []), [table, tables, agents]);

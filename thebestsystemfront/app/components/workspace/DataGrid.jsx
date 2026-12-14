@@ -2,16 +2,18 @@
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import Link from 'next/link';
 import EditableCell from '../EditableCell';
+import {activeMembership} from '../../lib/data/lifecycle.js';
 import {getCellValue} from '../../lib/data/rowModel.js';
 import {ROW_NUMBER_SORT,sortRows} from '../../lib/data/tableView.js';
 import {rowReference,rowLinkPath} from '../../lib/data/rowIdentity.js';
 import {projectCells} from '../../lib/data/tableService.js';
 import {PAGE_SIZES,clampWidth,widthFor,sameCell,cellKey,rangeBounds,moveCell,pageForRow,toTSV,validateSinglePaste} from './gridLogic.js';
 import './grid.css';
-export default function DataGrid({table,tables,rows,loading,view,selection,editCell,scope,prefs,setPrefs,jump}){
+export default function DataGrid({table,tables,rows,loading,view,selection,editCell,scope,prefs,setPrefs,jump,windowKey}){
   const {columns,canEditCol,pageRows,visibleRows,safePage,setPage,datasetFilter,deferredSearch,filters,sort}=view;
   const {selected,pageAllSelected,pageSomeSelected,togglePage,toggleRow}=selection;
   const [active,setActive]=useState(null),[anchor,setAnchor]=useState(null),[editing,setEditing]=useState(null),[message,setMessage]=useState('');
+  const draftRef=useRef(null),[expiredDraft,setExpiredDraft]=useState(null);
   const refs=useRef(new Map()),pendingFocus=useRef(null),scroll=useRef(null),resize=useRef(null),pendingScroll=useRef(null);
   const rowIndex=useMemo(()=>new Map(visibleRows.map((r,i)=>[r.id,i])),[visibleRows]);
   const colIndex=useMemo(()=>new Map(columns.map((c,i)=>[c.cellId,i])),[columns]);
@@ -20,6 +22,8 @@ export default function DataGrid({table,tables,rows,loading,view,selection,editC
   const first=pageRows.length&&columns.length?{rowId:pageRows[0].id,cellId:columns[0].cellId}:null;
   const tabCell=activeOnPage?active:first;
   useEffect(()=>{setActive(null);setAnchor(null);setEditing(null);setMessage('');pendingFocus.current=null;},[datasetFilter,deferredSearch,filters]);
+  useLayoutEffect(()=>{const d=draftRef.current;if(d&&editing&&!activeMembership(d.row,table)&&columns.some(c=>c.cellId===d.cellId&&canEditCol(c))&&d.value!==d.original){setExpiredDraft(d);draftRef.current=null;setMessage('The active date window changed. Your unsaved draft was not written.');}},[windowKey,editing,columns]);
+  useEffect(()=>{if(expiredDraft&&!columns.some(c=>c.cellId===expiredDraft.cellId&&canEditCol(c)))setExpiredDraft(null);},[columns,expiredDraft]);
   // Clear stale endpoints on schema/permission changes, never use old hidden columns.
   useEffect(()=>{if(active&&(!rowIndex.has(active.rowId)||!colIndex.has(active.cellId))){setActive(null);setAnchor(null);setEditing(null);}else if(anchor&&(!rowIndex.has(anchor.rowId)||!colIndex.has(anchor.cellId)))setAnchor(active);},[rowIndex,colIndex,active,anchor]);
   useLayoutEffect(()=>{if(scroll.current){const id=pendingScroll.current;pendingScroll.current=null;if(id&&columns.length){refs.current.get(cellKey({rowId:id,cellId:columns[0].cellId}))?.scrollIntoView({block:'nearest',inline:'nearest'});}else if(!pendingFocus.current){scroll.current.scrollTop=0;}}},[safePage,prefs.pageSize]);
@@ -36,9 +40,9 @@ export default function DataGrid({table,tables,rows,loading,view,selection,editC
   const sortLabel=id=>sort.cellId===id?(sort.direction==='asc'?'ascending':'descending'):'none';
   const sortMark=id=>sort.cellId===id?(sort.direction==='asc'?' ↑':' ↓'):' ↕';
   const copyReference=async(row,link=false)=>{const team=scope.team||{id:table.teamId};const value=link?new URL(rowLinkPath(table,row),window.location.origin).href:rowReference(team,row);try{await navigator.clipboard.writeText(value);setMessage(link?'Row link copied.':'Row reference copied.');}catch{setMessage(`Clipboard unavailable. ${value}`);}};
-  const startEdit=(ref,col)=>{if(loading||!canEditCol(col))return;setActive(ref);setAnchor(ref);setEditing(ref);};
+  const startEdit=(ref,col)=>{if(loading||!canEditCol(col))return;setActive(ref);setAnchor(ref);setEditing(ref);const row=visibleRows.find(r=>r.id===ref.rowId);if(row){const original=getCellValue(row,col,tables);draftRef.current={row,cellId:ref.cellId,original,value:original};}};
   const closeEditor=(ref)=>{
-    const fn=(move)=>{setEditing(old=>sameCell(old,ref)?null:old);if(move){const next=move==='stay'?ref:moveCell(visibleRows,columns,ref,move.key,move.shift);focusCell(next||ref);pendingFocus.current=next||ref;}};
+    const fn=(move)=>{draftRef.current=null;setEditing(old=>sameCell(old,ref)?null:old);if(move){const next=move==='stay'?ref:moveCell(visibleRows,columns,ref,move.key,move.shift);focusCell(next||ref);pendingFocus.current=next||ref;}};
     fn.canMove=(key,shift)=>!!moveCell(visibleRows,columns,ref,key,shift);return fn;
   };
   const clipboardMatrix=(wholeRows=false)=>{
@@ -68,6 +72,7 @@ export default function DataGrid({table,tables,rows,loading,view,selection,editC
       <span className="text-xs text-slate-500">Click to select · Shift-click or Shift+arrows for range · Enter/F2 to edit · Click row # to copy reference</span>
     </div>
     <p role="status" className="text-xs text-slate-600 min-h-4">{message}</p>
+    {expiredDraft&&columns.some(c=>c.cellId===expiredDraft.cellId&&canEditCol(c))&&<div className="mb-2 rounded border border-amber-300 bg-amber-50 p-2 text-sm">Row #{expiredDraft.row.rowNumber} left the date window. Unsaved draft (not saved): <span className="whitespace-pre-wrap">{String(expiredDraft.value)}</span> <button className="ops-grid-button" onClick={()=>setExpiredDraft(null)}>Dismiss</button></div>}
     <div ref={scroll} className={`ops-grid-scroll ${prefs.density==='compact'?'ops-grid-compact':''}`}>
       <table className="ops-grid-table text-left" style={{width:130+columns.reduce((n,c)=>n+(widthFor(prefs,c.cellId)),0)+120}} onCopy={onCopy} aria-label={table.name}>
         <colgroup><col style={{width:130}}/>{columns.map(c=><col key={c.cellId} style={{width:widthFor(prefs,c.cellId)}}/>)}<col style={{width:120}}/></colgroup>
@@ -78,7 +83,7 @@ export default function DataGrid({table,tables,rows,loading,view,selection,editC
           {columns.map((c,j)=>{const ref={rowId:row.id,cellId:c.cellId},k=cellKey(ref),v=getCellValue(row,c,tables),editable=canEditCol(c),isEditing=editable&&sameCell(editing,ref),r=rowIndex.get(row.id),inRange=bounds&&r>=bounds.r0&&r<=bounds.r1&&j>=bounds.c0&&j<=bounds.c1;
             const opts=c.type==='choices'?[...new Set(['',...(c.options||[]),v])]:[];
             return <td key={c.cellId} ref={el=>{if(el)refs.current.set(k,el);else refs.current.delete(k);}} tabIndex={sameCell(tabCell,ref)?0:-1} aria-label={`${c.label}: ${v||'empty'}${editable?'':' (read-only)'}`} className={`ops-grid-cell ${inRange?'ops-grid-range':''} ${sameCell(active,ref)?'ops-grid-active':''}`} title={String(v??'')} onFocus={e=>{if(e.target===e.currentTarget&&!sameCell(active,ref)&&!pendingFocus.current){setActive(ref);setAnchor(ref);}}} onPointerDown={e=>{if(e.button===0&&!isEditing&&!e.target.closest('input,select,textarea'))e.preventDefault();}} onClick={e=>{if(!e.target.closest('input,select,textarea')&&!isEditing){focusCell(ref,e.shiftKey);}}} onDoubleClick={e=>{if(!e.target.closest('input,select,textarea'))startEdit(ref,c);}} onKeyDown={e=>onKey(e,ref,c)} onPaste={e=>onPaste(e,ref,row,c)} data-cell-id={c.cellId} data-row-id={row.id}>
-              {isEditing?<EditableCell label={c.label} value={v} type={c.type==='choices'?'select':c.type==='date'?'date':'text'} options={opts} onSave={nv=>editCell(row,c,nv)} onClose={closeEditor(ref)} onError={setMessage}/>:<span className={`ops-grid-value ${editable?'text-slate-700':'text-slate-500'}`}>{v===''||v==null?<span className="text-slate-300">—</span>:v}</span>}
+              {isEditing?<EditableCell label={c.label} value={v} type={c.type==='choices'?'select':c.type==='date'?'date':'text'} options={opts} onDraftChange={v=>{if(draftRef.current)draftRef.current.value=v;}} onSave={nv=>editCell(row,c,nv)} onClose={closeEditor(ref)} onError={setMessage}/>:<span className={`ops-grid-value ${editable?'text-slate-700':'text-slate-500'}`}>{v===''||v==null?<span className="text-slate-300">—</span>:v}</span>}
             </td>;})}
           <td className="text-center"><Link href={`/tables/${table.id}/history/${row.id}`} title="Transaction history" aria-label="Transaction history">🕒</Link> <button type="button" title="Copy row link" aria-label={`Copy row ${row.rowNumber} link`} disabled={!row.rowNumber} onClick={()=>copyReference(row,true)}>🔗</button></td>
         </tr>)}{!pageRows.length&&<tr><td colSpan={columns.length+2} className="text-center text-slate-400 py-10">{loading?'Loading rows…':rows.length?'No rows match your search or filters.':'No rows in this table yet.'}</td></tr>}</tbody>

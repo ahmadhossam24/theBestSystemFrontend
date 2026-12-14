@@ -9,6 +9,7 @@ import { useScope } from "../../../../lib/org/scope.js";
 import { usePerms } from "../../../../lib/data/permStore";
 import { openTable } from "../../../../lib/data/tableService.js";
 import { browserTableService as service } from "../../../../lib/data/browserTableService.js";
+import {useCalendarWindow} from "../../../../lib/data/useCalendarWindow.js";
 import { describeEvent, formatStamp } from "../../../../lib/data/history";
 
 export default function RowHistoryPage() {
@@ -20,7 +21,8 @@ export default function RowHistoryPage() {
   const ctx={tables,globalsByTeam,user,teams,perms};
   const ready=loaded&&teamsReady&&permsReady&&!!user;
   const table=ready?openTable(ctx,tableId)?.table:undefined;
-  const lifecycleToken=JSON.stringify([tableId,rowId,ctx]);
+  const windowKey=useCalendarWindow();
+  const lifecycleToken=JSON.stringify([tableId,rowId,ctx,windowKey]);
   const [state,setState]=useState({status:'loading',token:''});
   useEffect(()=>{
     if(!table)return;

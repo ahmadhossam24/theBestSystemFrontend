@@ -4,9 +4,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { useScope } from "../../lib/org/scope.js";
 import { useTables } from "../../setup-table/hooks/useTables";
-import { getRowsForTable } from "../../lib/data/db";
-import { resolveColumns, getCellValue } from "../../lib/data/rowModel";
-import { tableToAoa, downloadWorkbook, safeFileName, stampForFile, exportColumns } from "../../lib/data/xlsxExport.js";
+import {browserTableService as service} from "../../lib/data/browserTableService.js";
+import {unwrap} from "../../lib/data/tableService.js";
+import {useCalendarWindow} from "../../lib/data/useCalendarWindow.js";
+import {emptyPerms} from "../../lib/data/agentPerms.js";
+import { downloadWorkbook, safeFileName, stampForFile } from "../../lib/data/xlsxExport.js";
 import { btnPrimary, Notice } from "./ui.jsx";
 
 export default function ExportView({ actor }) {
@@ -15,6 +17,8 @@ export default function ExportView({ actor }) {
   const { tables: allTables, globalsByTeam, loaded } = useTables(); // every team; filtered to the visible teams below
   const myTables = useMemo(() => allTables.filter((t) => teams.some((x) => x.id === t.teamId)), [allTables, teams]);
   const teamTables = useMemo(() => myTables.filter((t) => t.teamId === scope.teamId), [myTables, scope.teamId]);
+  const windowKey=useCalendarWindow();
+  const ctx={user:actor,teams,tables:allTables,globalsByTeam,perms:emptyPerms()};
   const [counts, setCounts] = useState({});
   const [picked, setPicked] = useState(new Set());
   const [includeDeleted, setIncludeDeleted] = useState(false);
@@ -24,21 +28,18 @@ export default function ExportView({ actor }) {
   useEffect(() => {
     let live = true;
     (async () => {
-      const entries = await Promise.all(myTables.map(async (t) => [t.id, (await getRowsForTable(t)).length]));
-      if (live) setCounts(Object.fromEntries(entries));
+      try{const entries=await Promise.all(myTables.map(async t=>[t.id,unwrap(await service.query(ctx,t.id)).length]));if(live)setCounts(Object.fromEntries(entries));}catch(e){if(live)setNotice({kind:"error",text:e.message});}
     })();
     return () => {
       live = false;
     };
-  }, [myTables]);
+  }, [myTables,windowKey]);
   useEffect(() => setPicked(new Set(teamTables.map((t) => t.id))), [teamTables]);
   useEffect(() => setNotice(null), [scope.teamId]);
 
   const sheetFor = async (t, prefix) => {
-    const same = allTables.filter((x) => x.teamId === t.teamId);
-    const cols = exportColumns(resolveColumns(t, same, null), t, same, globalsByTeam, includeDeleted);
-    const rows = await getRowsForTable(t);
-    return { name: prefix ? `${prefix} - ${t.name}` : t.name, aoa: tableToAoa(cols, rows, (row, c) => getCellValue(row, c, same)), rows: rows.length };
+    const aoa=unwrap(await service.exportView(ctx,{tableId:t.id,includeDeleted}));
+    return {name:prefix?`${prefix} - ${t.name}`:t.name,aoa,rows:aoa.length-1};
   };
   const infoSheet = (list) => ({
     name: "Info",
@@ -84,7 +85,7 @@ export default function ExportView({ actor }) {
     <div>
       <h1 className="text-xl font-semibold text-slate-800">Export data</h1>
       <p className="mt-1 text-sm text-slate-500" data-testid="export-scope">
-        Team <strong className="text-slate-700">{team.name}</strong>{team.branchName ? ` (${team.branchName})` : ""}. One sheet per table, plus an Info sheet.
+        Team <strong className="text-slate-700">{team.name}</strong>{team.branchName ? ` (${team.branchName})` : ""}. Active rows only (current and previous Cairo calendar months). One sheet per table, plus an Info sheet.
       </p>
       {notice && <div className="mt-3"><Notice kind={notice.kind}>{notice.text}</Notice></div>}
       {!loaded ? (

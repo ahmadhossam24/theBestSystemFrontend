@@ -1,3 +1,4 @@
+import {destinationLabel} from './lifecycle.js';
 // Stage 17: batch provenance and dataset visibility are independent of general membership.
 export const datasetHidden = row => !!(row.datasetBatchArchived || row.datasetExcluded);
 export const phoneKeys = ['landline','contactPhone'];
@@ -30,8 +31,8 @@ export function legacyBatches(rows, events, table) {
 }
 export function batchStats(batch,rows,tables) {
   const members=rows.filter(r=>r.batchId===batch.id), destinations=new Map();
-  for(const r of members){const name=r.generalTableId?(tables.find(t=>t.id===r.generalTableId)?.name||'(unavailable destination)'):'None';destinations.set(name,(destinations.get(name)||0)+1);}
-  return {...batch,count:members.length,excluded:members.filter(r=>r.datasetExcluded).length,hidden:members.filter(datasetHidden).length,transferred:members.filter(r=>r.generalTableId).length,withFeedback:members.filter(r=>String(r.values?.feedback??'').trim()).length,destinations:[...destinations].map(([name,count])=>({name,count}))};
+  for(const r of members){const name=destinationLabel(r,tables);destinations.set(name,(destinations.get(name)||0)+1);}
+  return {...batch,count:members.length,excluded:members.filter(r=>r.datasetExcluded).length,hidden:members.filter(datasetHidden).length,transferred:members.filter(r=>r.generalTableId||r.trash).length,withFeedback:members.filter(r=>String(r.values?.feedback??'').trim()).length,destinations:[...destinations].map(([name,count])=>({name,count}))};
 }
 // Validate entire requested set, including hidden rows. No silent partial success.
 export function planBatchMutation(snapshot,command,table,actor,at,operationId) {
@@ -51,6 +52,6 @@ export function planBatchMutation(snapshot,command,table,actor,at,operationId) {
   const nextRows=changed.map(r=>({...r,...(batchMode?{datasetBatchArchived:archive}:{datasetExcluded:archive?{at,actorId:actor.id,by:audit.by}:null})}));
   const nextBatches=changedBatches.map(b=>({...b,state:archive?'archived':'active',archivedAt:archive?at:null,archivedBy:archive?actor.id:null,audit:[...(b.audit||[]),audit]}));
   const events=changed.map((r,i)=>({...audit,id:`${operationId}:${i}`,rowId:r.id,tableId:table.id,tableName:table.name,batchId:r.batchId}));
-  const token=JSON.stringify([command.type,ids.slice().sort(),chosen.map(b=>[b.id,b.state,b.audit?.at(-1)?.operationId]).sort(),targets.map(r=>[r.id,r.batchId,!!r.datasetExcluded,!!r.datasetBatchArchived,r.generalTableId,r.values?.feedback??'']).sort()]);
-  return {nextRows,nextBatches,events,affectedRows:targets,inferred,token,changed:changed.length,hiddenAfter:nextRows.filter(datasetHidden).length,transferred:targets.filter(r=>r.generalTableId).length,withFeedback:targets.filter(r=>String(r.values?.feedback??'').trim()).length};
+  const token=JSON.stringify([command.type,ids.slice().sort(),chosen.map(b=>[b.id,b.state,b.audit?.at(-1)?.operationId]).sort(),targets.map(r=>[r.id,r.batchId,!!r.datasetExcluded,!!r.datasetBatchArchived,r.generalTableId,r.trash||null,r.values?.feedback??'']).sort()]);
+  return {nextRows,nextBatches,events,affectedRows:targets,inferred,token,changed:changed.length,hiddenAfter:nextRows.filter(datasetHidden).length,transferred:targets.filter(r=>r.generalTableId||r.trash).length,withFeedback:targets.filter(r=>String(r.values?.feedback??'').trim()).length};
 }

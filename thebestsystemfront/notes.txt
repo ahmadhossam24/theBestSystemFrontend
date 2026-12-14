@@ -1,2 +1,3 @@
 غالبا هنحتاج ان الايجنت ميشوفش غير عدد ارقام معين مخصصين ليه
 when data gets bigger with real using will this make problem for ex: when i want to archive batch it retrieves all batches and all rows .... will not that be a pig broblem when real using 
+when director or branch admin change team scope (pick another team) the data in displayed table not changing until refresh or go to another page 
