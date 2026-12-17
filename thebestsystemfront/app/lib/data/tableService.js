@@ -1,3 +1,4 @@
+import {versionOf,cellStamp,ownsLease} from './collaboration.js';
 // Stage 14 domain boundary. No React, browser globals or transport dependency.
 import { canReachTeam, tableCaps } from './dataRules.js';
 import { isRole } from '../org/roles.js';
@@ -70,6 +71,10 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
   const enqueue=fn=>{const result=tail.then(fn);tail=result.then(()=>undefined,()=>undefined);return result;};
   return {
     subscribe(listener) {listeners.add(listener);return ()=>listeners.delete(listener);},
+    leases(ctx,tableId){return safely(async()=>{const s=openTable(ctx,tableId);if(!s||!repo.leases)return unavailable();const records=await repo.leases(),allowed=[];for(const l of records){if(ownsLease(l,{actorId:s.user.id,sessionId:ctx.sessionId})){allowed.push(l);continue;}if(l.teamId!==s.table.teamId)continue;const row=await repo.getRow(l.rowId);if(row&&activeMembership(row,s.table,now()))allowed.push(l);}return success(allowed.map(l=>{if(ownsLease(l,{actorId:s.user.id,sessionId:ctx.sessionId}))return l;const {token,sessionId,...safe}=l;return safe;}));});},
+    lease(ctx,c){return safely(async()=>{const s=openTable(ctx,c.tableId);if(!s||!repo.lease||!ctx.sessionId)return unavailable();if(repo.connected&&!repo.connected())return failure('disconnected','Disconnected: writes paused.');await prepare(s);
+      if(c.action==='acquire'&&c.kind==='edit'&&!editableColumn(s,columnFor(s,c)))return unavailable();
+      const candidates=c.action==='renew'?s.tables.filter(t=>openTable(ctx,t.id)):[s.table];const result=await repo.lease(s.table,{...c,candidates,validate:()=>{if(c.action!=='release')ctx.validateStored?.();},actorId:s.user.id,sessionId:ctx.sessionId,teamId:s.table.teamId,by:s.user.displayName||s.user.username});return success(result);});},
     duplicatePreview(ctx,tableId,records){return safely(async()=>{
       const s=openTable(ctx,tableId);if(!s||!s.caps.import)return unavailable();
       if(!Array.isArray(records))return failure('invalid','Invalid import records.');
@@ -85,6 +90,7 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
     previewArchive(ctx,c){return safely(async()=>{
       const s=openTable(ctx,c.tableId);if(!s||!s.caps.import||s.table.tableType!=='dataset'||!repo.batchSnapshot)return unavailable();
       await prepare(s);const plan=planBatchMutation(await repo.batchSnapshot(s.table),c,s.table,s.user,now().toISOString(),'preview');
+      if(repo.leases&&(await repo.leases()).some(l=>plan.affectedRows.some(r=>r.id===l.rowId)))return failure('locked','Affected rows are reserved or locked. Finish active work first.');
       const verdict=await guard({type:c.type,scope:s,command:c,plan:{...plan,nextRows:plan.affectedRows}});
       if(!verdict?.ok)return verdict||failure('blocked','Operation blocked.');
       return success({token:plan.token,inferred:plan.inferred,affected:plan.affectedRows.length,changed:plan.changed,hiddenAfter:plan.hiddenAfter,transferred:plan.transferred,withFeedback:plan.withFeedback,destinations:batchStats({id:null},plan.affectedRows.map(r=>({...r,batchId:null})),s.tables).destinations});
@@ -152,10 +158,11 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
     mutate(context,c,{onPrepared}={}) {return enqueue(()=>safely(async()=>{
       const ctx=typeof context==='function'?context():context;
       if(!ctx)return unavailable();
+      if(repo.connected&&!repo.connected())return failure('disconnected','Disconnected: writes paused.');
       const s=openTable(ctx,c.tableId);if(!s)return unavailable();
       const {table,tables,user,caps}=s;
       await prepare(s);
-      const action=c.type, by=user.displayName||'', date=now(),at=date.toISOString();
+      const action=c.type, auth=repo.lease?{actorId:user.id,sessionId:ctx.sessionId,token:c.token,reservationToken:c.reservationToken,action,table,validate:()=>{if(repo.connected&&!repo.connected())throw Error('Disconnected: writes paused.');ctx.validateStored?.();}}:null, by=user.displayName||'', date=now(),at=date.toISOString();
       if(['archiveBatches','restoreBatches','archiveRows','restoreRows'].includes(action)){
         if(!caps.import||table.tableType!=='dataset'||!repo.batchSnapshot||!repo.commitArchive)return unavailable();
         const operationId=newId('op'),plan=planBatchMutation(await repo.batchSnapshot(table),c,table,user,at,operationId);
@@ -163,7 +170,7 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
         if(plan.inferred&&!c.reviewInferred)return failure('invalid','Review inferred legacy groups before continuing.');
         const verdict=await guard({type:action,scope:s,command:c,plan:{...plan,nextRows:plan.affectedRows},operationId,at});
         if(!verdict?.ok)return verdict||failure('blocked','Operation blocked.');
-        const committed=await repo.commitArchive(table,c,user,at,operationId,plan.token);
+        const committed=await repo.commitArchive(table,c,user,at,operationId,plan.token,auth);
         notify({type:action,tableId:table.id,teamId:table.teamId,rowIds:committed.nextRows.map(r=>r.id),operationId});
         return success({...committed,operationId});
       }
@@ -178,10 +185,10 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
         const next={...row,trash:null,generalTableId:target.id,generalEnteredAt:restoreOriginal?row.trash.previousEnteredAt:at,generalEntrySource:restoreOriginal?(row.trash.previousEntrySource||'restored'):'transfer',updatedAt:at};
         const event={...makeTransferEvent({rowId:row.id,by,table,from:{id:TRASH_ID,name:'Trash'},to:target,mode:'move',at}),type:'restoreTrash',id:newId('h'),actorId:user.id,operationId};
         const plan={nextRows:[next],events:[event]};const verdict=await guard({type:action,scope:s,command:c,plan,operationId,at});if(!verdict?.ok)return verdict||failure('blocked','Operation blocked.');
-        await repo.commit([next],[event],tables,'update',null,[row]);notify({type:action,tableId:table.id,teamId:table.teamId,rowIds:[row.id],operationId});return success(plan);
+        await repo.commit([next],[event],tables,'update',null,[row],auth?{...auth,table:null}:null);notify({type:action,tableId:table.id,teamId:table.teamId,rowIds:[row.id],operationId});return success(plan);
       }
-      if(!['edit','bulkEdit','transfer','import'].includes(action))return failure('invalid','Unknown operation.');
-      if(!caps[action==='edit'?'editCells':action])return unavailable();
+      if(!['edit','undo','bulkEdit','transfer','import'].includes(action))return failure('invalid','Unknown operation.');
+      if(!caps[['edit','undo'].includes(action)?'editCells':action])return unavailable();
       let plan,expected=[];
       if(action==='import') {
         if(!Array.isArray(c.records))return failure('invalid','Invalid import records.');
@@ -203,9 +210,10 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
         fresh.rows=fresh.rows.map(r=>({...r,batchId}));fresh.events=fresh.events.map(e=>({...e,batchId}));
         plan={...fresh,nextRows:fresh.rows,batch};
       } else {
-        const one=action==='edit'?await repo.getRow(c.rowId):null;
-        const rows=action==='edit'?(one&&activeMembership(one,table,date)&&(!one.teamId||one.teamId===table.teamId)?[one]:[]):await scopedRows(s);
-        const ids=action==='edit'?[c.rowId]:[...new Set(c.ids||[])];
+        const single=['edit','undo'].includes(action);
+        const one=single?await repo.getRow(c.rowId):null;
+        const rows=single?(one&&activeMembership(one,table,date)&&(!one.teamId||one.teamId===table.teamId)?[one]:[]):await scopedRows(s);
+        const ids=single?[c.rowId]:[...new Set(c.ids||[])];
         const availableIds=new Set(rows.map(r=>r.id));
         if(ids.some(id=>!availableIds.has(id)))return failure('not_found','One or more rows are no longer in this table.');
         const chosenIds=new Set(ids);expected=rows.filter(r=>chosenIds.has(r.id));
@@ -226,7 +234,14 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
             const row=rows.find(r=>r.id===c.rowId);
             if(col.fromDataset&&row.datasetTableId!==col.ownerTableId)return failure('invalid','Column does not belong to this dataset.');
             const old=getCellValue(row,col,tables);
-            plan=String(old)===String(c.value)?{nextRows:[],events:[]}:{nextRows:[applyCellEdit(row,col,c.value,at)],events:[makeEditEvent({rowId:row.id,by,table,column:col,from:old,to:c.value})]};
+            if(repo.lease&&(versionOf(row)!==c.expectedVersion||!c.token))return failure('conflict','Row changed or edit lock missing. Review the draft before retrying.');
+            let value=c.value,undoEvent=null;
+            if(action==='undo'){
+              undoEvent=(await repo.getHistory(row.id)).find(e=>e.id===c.eventId);
+              if(!undoEvent||undoEvent.type!=='edit'||undoEvent.actorId!==user.id||undoEvent.redacted||cellStamp(undoEvent)!==cellStamp({ownerTableId:col.ownerTableId,columnKey:col.key})||row.cellStamps?.[cellStamp(undoEvent)]!==undoEvent.id)return failure('conflict','This edit can no longer be undone.');
+              value=undoEvent.from;
+            }
+            plan=String(old)===String(value)?{nextRows:[],events:[]}:{nextRows:[applyCellEdit(row,col,value,at)],events:[{...makeEditEvent({rowId:row.id,by,table,column:col,from:old,to:value}),...(undoEvent?{type:'undo',undoOf:undoEvent.id}:{})}]};
           }
         }
       }
@@ -235,9 +250,14 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       const verdict=await guard({type:action,scope:s,command:c,plan,operationId,at});
       if(!verdict?.ok)return verdict||failure('blocked','Operation blocked.');
       if(plan.nextRows.length){
+        if(repo.connected&&!repo.connected())return failure('disconnected','Disconnected: writes paused.');
         if(action!=='import'&&expected.some(r=>!activeMembership(r,table,activeWindow(now()))))return failure('conflict','A selected row left the active date window.');
+        if(repo.lease&&typeof context==='function'){
+          const latest=context();const current=latest&&openTable(latest,c.tableId);
+          if(!current||current.user.id!==user.id||JSON.stringify(current.table)!==JSON.stringify(table)||JSON.stringify(current.perms)!==JSON.stringify(s.perms)||JSON.stringify(current.tables)!==JSON.stringify(tables))return failure('conflict','Access or schema changed. Review again.');
+        }
         onPrepared?.(plan);
-        const committed=await repo.commit(plan.nextRows,plan.events,tables,action==='import'?'import':'update',plan.batch,action==='import'?null:expected);
+        const committed=await repo.commit(plan.nextRows,plan.events,tables,action==='import'?'import':'update',plan.batch,action==='import'?null:expected,auth);
         if(Array.isArray(committed)){plan.nextRows=committed;if(action==='import')plan.rows=committed;}
         else if(action==='import'&&committed?.rows){plan.nextRows=plan.rows=committed.rows;plan.batch=committed.batch;plan.replayed=committed.replayed;plan.stamp=committed.rows[0]?.values?.uploadDate||plan.stamp;if(committed.replayed)return success({...plan,events:[],operationId:null});}
         notify({type:action,tableId:table.id,teamId:table.teamId,rowIds:plan.nextRows.map(r=>r.id),operationId});

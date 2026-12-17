@@ -3,7 +3,7 @@ import {validateSinglePaste} from './workspace/gridLogic.js';
 import {useCellDraft} from './workspace/useCellDraft.js';
 // Only rendered during edit mode; display/focus/range state belongs to the grid.
 export default function EditableCell({value,type='text',options=[],onSave,onClose,label,onError,onDraftChange}){
-  const {draft,setDraft,inputRef,saving,commit,cancel}=useCellDraft(value,onSave,onClose);
+  const {draft,setDraft,inputRef,saving,error,commit,cancel}=useCellDraft(value,onSave,onClose);
   const props={ref:inputRef,value:draft,disabled:saving,'aria-label':label,onChange:e=>{setDraft(e.target.value);onDraftChange?.(e.target.value); },onBlur:()=>commit(null),onPaste:e=>{const text=e.clipboardData.getData('text/plain');const result=validateSinglePaste(text,{type:type==='select'?'choices':type,options},value);if(!result.ok){e.preventDefault();onError?.(result.message);}else if(type!=='text'){e.preventDefault();setDraft(result.value);onDraftChange?.(result.value);onError?.('');}},onKeyDown:e=>{
     if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel();}
     if(e.key==='Enter'||e.key==='Tab'){
@@ -12,6 +12,5 @@ export default function EditableCell({value,type='text',options=[],onSave,onClos
       if(e.key==='Enter'||onClose.canMove?.(e.key,e.shiftKey)){e.preventDefault();commit({key:e.key,shift:e.shiftKey});}
     }
   },className:'w-full min-w-0 rounded-sm border border-blue-400 bg-white px-1 py-0.5 text-sm text-slate-800 outline-none ring-1 ring-blue-400'};
-  if(type==='select')return <select {...props}>{options.map(opt=><option key={opt} value={opt}>{opt||'— Select —'}</option>)}</select>;
-  return <input {...props} type={type==='date'?'date':'text'}/>;
+  return <>{type==='select'?<select {...props}>{options.map(opt=><option key={opt} value={opt}>{opt||'— Select —'}</option>)}</select>:<input {...props} type={type==='date'?'date':'text'}/>} {saving&&<small>Saving…</small>}{error&&<div role="alert" className="text-red-700 whitespace-normal">{error} Draft retained. <button onMouseDown={e=>e.preventDefault()} onClick={()=>commit('stay')}>Retry</button> · <button onMouseDown={e=>e.preventDefault()} onClick={cancel}>Discard</button></div>}</>;
 }

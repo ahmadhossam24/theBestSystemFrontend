@@ -78,7 +78,7 @@ export function tableVisibleTo(perms, user, table, cols) {
 // A history event about a column the agent can't see must not leak its old/new values.
 export function eventVisibleTo(perms, user, pageTableId, ev) {
   if (!user || user.role !== "agent") return true;
-  if (ev.type !== "edit" && ev.type !== "bulk-edit") return true;
+  if (ev.type !== "edit" && ev.type !== "bulk-edit" && ev.type !== "undo") return true;
   const cellId = ev.ownerTableId ? `${ev.ownerTableId}:${ev.columnKey}` : ev.columnKey;
   return modeFor(perms, user, pageTableId, { cellId, ownerTableId: ev.ownerTableId || null, readOnly: false }) !== "hidden";
 }
@@ -130,7 +130,7 @@ export function applyToAll(perms, agentIds, tableId, entries) {
 // Use the historical owner for custom fields; shared fields use the viewed table.
 export function lifecycleEventVisibleTo(perms, user, table, tables, globals, ev) {
   if (!user || !table) return false;
-  if (!['edit', 'bulk-edit'].includes(ev.type)) return true;
+  if (!['edit', 'bulk-edit','undo'].includes(ev.type)) return true;
   const owner = ev.ownerTableId ? tables.find(t => t.id === ev.ownerTableId && t.teamId === table.teamId) : table;
   const active = owner?.columns.some(c => c.key === ev.columnKey && (ev.ownerTableId ? c.origin === 'custom' : c.origin !== 'custom'));
   const deleted = ev.ownerTableId ? owner?.deletedColumns : globals?.deletedColumns;

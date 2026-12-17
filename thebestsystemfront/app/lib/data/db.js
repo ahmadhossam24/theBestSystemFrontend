@@ -14,12 +14,13 @@
 // Every function returns a Promise. Nothing here knows about columns or UI.
 // ---------------------------------------------------------------------------
 
-import {migrateGeneralEntry} from "./lifecycle.js";
+import {leaseChange,checkWrite,bumpVersion,live} from './collaboration.js';
+import {activeMembership,migrateGeneralEntry} from "./lifecycle.js";
 import { legacyBatches, planBatchMutation } from "./uploadBatches.js";
 import { isRowInTable } from "./rowModel.js";
 import { planRowNumbers } from "./rowIdentity.js";
 const DB_NAME = "ops-data-v1";
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 export const INDEX_FOR_TABLE_TYPE = { dataset: "byDataset", general: "byGeneral" };
 
@@ -44,6 +45,7 @@ export function openDb() {
         }
         if (!db.objectStoreNames.contains("rowSequences")) db.createObjectStore("rowSequences", { keyPath: "teamId" });
         if (!db.objectStoreNames.contains("uploadBatches")) db.createObjectStore("uploadBatches", {keyPath:"id"});
+        if (!db.objectStoreNames.contains("leases")) db.createObjectStore("leases", {keyPath:"id"});
         const rowStore = req.transaction.objectStore("rows");
         if (!rowStore.indexNames.contains("byTeamNumber")) rowStore.createIndex("byTeamNumber", ["teamId", "rowNumber"], { unique: true });
         if (!db.objectStoreNames.contains("history")) {
@@ -107,8 +109,8 @@ export async function countRowsForTable(tableId) {
 
 // Insert or replace many rows (and their history events) in ONE transaction
 // (all-or-nothing).
-export async function putRows(rows, events = [], tables = null, mode = "import", batch = null, expected = null) {
-  if (tables) return numberedWrite(rows, events, tables, mode, batch, expected);
+export async function putRows(rows, events = [], tables = null, mode = "import", batch = null, expected = null, auth = null) {
+  if (tables) return numberedWrite(rows, events, tables, mode, batch, expected, auth);
   const db = await openDb();
   const tx = db.transaction(["rows", "history"], "readwrite");
   const rowStore = tx.objectStore("rows");
@@ -132,9 +134,9 @@ export async function putRows(rows, events = [], tables = null, mode = "import",
 
 // Migration, allocation, sequence high-water and history commit share the same
 // readwrite transaction. IndexedDB serializes overlapping transactions across tabs.
-async function numberedWrite(incoming, events, tables, mode = "migration", batch = null, expected = null) {
+async function numberedWrite(incoming, events, tables, mode = "migration", batch = null, expected = null, auth = null) {
   const db=await openDb();
-  const tx=db.transaction(['rows','history','rowSequences','uploadBatches'],'readwrite');
+  const tx=db.transaction(['rows','history','rowSequences','uploadBatches','leases'],'readwrite');
   const done=txDone(tx);done.catch(()=>{});
   const rows=tx.objectStore('rows'), history=tx.objectStore('history'), seq=tx.objectStore('rowSequences'), batches=tx.objectStore('uploadBatches');
   try {
@@ -148,6 +150,9 @@ async function numberedWrite(incoming, events, tables, mode = "migration", batch
     }
     const [existing,counters]=await Promise.all([
       mode==='update'?Promise.all(incoming.map(r=>wrap(rows.get(r.id)))):wrap(rows.getAll()),wrap(seq.getAll())]);
+    auth?.validate?.();
+    if(mode==='update')checkWrite(await wrap(tx.objectStore('leases').getAll()),incoming.map(r=>r.id),auth,Date.now());
+    if(mode==='update'&&auth?.table&&existing.some(r=>!activeMembership(r,auth.table,new Date())))throw Error('Row left active scope.');
     if(mode==='update'&&existing.some(r=>!r||!Number.isSafeInteger(r.rowNumber)))throw Error('Row no longer exists or has no permanent number. Reload the table.');
     if(mode==='update'&&expected){const prior=new Map(expected.map(r=>[r.id,JSON.stringify(r)]));if(existing.some(r=>prior.get(r.id)!==JSON.stringify(r)))throw Error('Record changed since review. Reload and confirm again.');}
     if(mode==='update')for(let i=0;i<incoming.length;i++){
@@ -162,6 +167,10 @@ async function numberedWrite(incoming, events, tables, mode = "migration", batch
         const next=migrateGeneralEntry(row,await wrap(history.index('byRow').getAll(row.id)));if(next!==row)migrated.set(row.id,next);}
       plan.migrated=[...migrated.values()];
     }
+    const previousById=new Map(existing.filter(Boolean).map(r=>[r.id,r])),eventsByRow=new Map();
+    for(const e of events){const list=eventsByRow.get(e.rowId)||[];list.push(e);eventsByRow.set(e.rowId,list);}
+    plan.committed=plan.committed.map(r=>bumpVersion(r,previousById.get(r.id),eventsByRow.get(r.id)||[]));
+    auth?.validate?.();
     for(const row of [...plan.migrated,...plan.committed])rows.put(row);
     for(const [teamId,highWater] of Object.entries(plan.counters))seq.put({teamId,highWater});
     for(const event of events)history.put(event);
@@ -190,16 +199,18 @@ export async function countSampleRows() {
 // helper). Returns how many rows were removed.
 export async function deleteSampleRows() {
   const db = await openDb();
-  const tx = db.transaction(["rows", "history"], "readwrite");
+  const tx = db.transaction(["rows", "history","leases"], "readwrite");
+  const done=txDone(tx);done.catch(()=>{});
   const rowStore = tx.objectStore("rows");
   const byRow = tx.objectStore("history").index("byRow");
   const historyStore = tx.objectStore("history");
 
   const keys = await wrap(rowStore.index("bySample").getAllKeys(1));
+  try{checkWrite(await wrap(tx.objectStore('leases').getAll()),keys,null,Date.now());}catch(e){tx.abort();await done.catch(()=>{});throw e;}
   const eventKeyLists = await Promise.all(keys.map((k) => wrap(byRow.getAllKeys(k))));
   keys.forEach((k) => rowStore.delete(k));
   eventKeyLists.forEach((list) => list.forEach((ek) => historyStore.delete(ek)));
-  await txDone(tx);
+  await done;
   return keys.length;
 }
 
@@ -229,7 +240,7 @@ export async function renameAssignee(oldName, newName) {
       if (!cur) return;
       const row = cur.value;
       if (row.values && row.values.agent === oldName) {
-        cur.update({ ...row, values: { ...row.values, agent: newName }, updatedAt: new Date().toISOString() });
+        const stamps={...row.cellStamps};delete stamps[JSON.stringify([null,'agent'])];cur.update({ ...row, values: { ...row.values, agent: newName }, updatedAt: new Date().toISOString(), version:(row.version??0)+1,cellStamps:stamps });
         n += 1;
       }
       cur.continue();
@@ -262,22 +273,23 @@ export async function countColumnValues(tableIds, specs) {
 export async function purgeColumnValues(tableIds, specs) {
   if (!specs.length) return;
   const db = await openDb();
-  const tx = db.transaction(['rows', 'history'], 'readwrite');
+  const tx = db.transaction(['rows', 'history','leases'], 'readwrite');
   const done = txDone(tx);
   const rows = tx.objectStore('rows');
   const history = tx.objectStore('history');
   const [records, events] = await Promise.all([wrap(rows.getAll()), wrap(history.getAll())]);
   const ids = new Set(records.filter(r => tableIds.includes(r.datasetTableId) || tableIds.includes(r.generalTableId) || tableIds.includes(r.trash?.previousTableId)).map(r => r.id));
+  try {checkWrite(await wrap(tx.objectStore('leases').getAll()),[...ids],null,Date.now());}catch(e){tx.abort();await done.catch(()=>{});throw e;}
   for (const row of records) {
     let changed = false;
     for (const s of specs) {
       const bag = columnValuesBag(row, s, tableIds);
       if (owns(bag, s.key)) { delete bag[s.key]; changed = true; }
     }
-    if (changed) rows.put(row);
+    if (changed) rows.put(bumpVersion(row,row,[]));
   }
   for (const e of events) {
-    if (!ids.has(e.rowId) || !['edit', 'bulk-edit'].includes(e.type)) continue;
+    if (!ids.has(e.rowId) || !['edit', 'bulk-edit','undo'].includes(e.type)) continue;
     if (specs.some(s => s.key === e.columnKey && (s.ownerTableId || null) === (e.ownerTableId || null))) {
       delete e.from; delete e.to; e.redacted = true; history.put(e);
     }
@@ -311,8 +323,8 @@ export async function teamRowsForDuplicates(teamId,tables){
   const db=await openDb(), all=await wrap(db.transaction('rows','readonly').objectStore('rows').getAll()),ids=new Set(tables.filter(t=>t.teamId===teamId).map(t=>t.id));
   return all.filter(r=>(!r.teamId||r.teamId===teamId)&&(ids.has(r.datasetTableId)||ids.has(r.generalTableId)||!!r.trash&&r.teamId===teamId));
 }
-export async function commitBatchMutation(table,command,actor,at,operationId,expectedToken){
-  const db=await openDb(),tx=db.transaction(['rows','history','uploadBatches'],'readwrite');
+export async function commitBatchMutation(table,command,actor,at,operationId,expectedToken,auth=null){
+  const db=await openDb(),tx=db.transaction(['rows','history','uploadBatches','leases'],'readwrite');
   const done=txDone(tx);done.catch(()=>{});
   const rows=tx.objectStore('rows'),batches=tx.objectStore('uploadBatches'),history=tx.objectStore('history');
   try{
@@ -321,9 +333,36 @@ export async function commitBatchMutation(table,command,actor,at,operationId,exp
     const plan=planBatchMutation(snapshot,command,table,actor,at,operationId);
     if(plan.token!==expectedToken)throw Error('Dataset changed since preview. Review again.');
     if(plan.inferred&&!command.reviewInferred)throw Error('Review inferred legacy groups before continuing.');
+    auth?.validate?.();
+    checkWrite(await wrap(tx.objectStore('leases').getAll()),plan.affectedRows.map(r=>r.id),null,Date.now());
+    const prior=new Map(snapshot.rows.map(r=>[r.id,r]));plan.nextRows=plan.nextRows.map(r=>bumpVersion(r,prior.get(r.id),[]));
+    auth?.validate?.();
     for(const r of plan.nextRows)rows.put(r);
     for(const b of plan.nextBatches)batches.put(b);
     for(const e of plan.events)history.add(e);
     await done;return plan;
   }catch(e){try{tx.abort();}catch{}await done.catch(()=>{});throw e;}
+}
+
+// Lease changes and writes overlap the same stores: check and commit cannot race.
+export async function changeLease(table,command){
+  const db=await openDb(),tx=db.transaction(['rows','leases'],'readwrite'),done=txDone(tx);done.catch(()=>{});
+  try{
+    const store=tx.objectStore('leases'),row=await wrap(tx.objectStore('rows').get(command.rowId));
+    if(command.action!=='release'&&(!row||row.teamId!==table.teamId||!(command.candidates||[table]).some(t=>t.teamId===row.teamId&&activeMembership(row,t,new Date()))))throw Error('Row is no longer active.');
+    const records=await wrap(store.getAll());command.validate?.();const result=leaseChange(records,command,Date.now());
+    for(const l of records)if(l.expiresAt<=Date.now())store.delete(l.id);
+    if(result)store.put(result);else store.delete(JSON.stringify([command.rowId,command.kind]));
+    await done;return {lease:result,row};
+  }catch(e){try{tx.abort();}catch{}await done.catch(()=>{});throw e;}
+}
+export async function getLeases(){const db=await openDb();return live(await wrap(db.transaction('leases','readonly').objectStore('leases').getAll()),Date.now());}
+export async function assertSchemaIdle(tableIds){const db=await openDb(),tx=db.transaction(['rows','leases'],'readonly');const [rows,leases]=await Promise.all([wrap(tx.objectStore('rows').getAll()),wrap(tx.objectStore('leases').getAll())]);checkWrite(leases,rows.filter(r=>tableIds.includes(r.datasetTableId)||tableIds.includes(r.generalTableId)||tableIds.includes(r.trash?.previousTableId)).map(r=>r.id),null,Date.now());}
+
+// localStorage schema publication is synchronous while the IndexedDB row/lease
+// transaction excludes lease acquisition. Pending purge remains recoverable.
+export async function publishSchemaWhenIdle(tableIds,publish){
+  const db=await openDb(),tx=db.transaction(['rows','leases'],'readwrite'),done=txDone(tx);done.catch(()=>{});
+  try{const [rows,leases]=await Promise.all([wrap(tx.objectStore('rows').getAll()),wrap(tx.objectStore('leases').getAll())]);checkWrite(leases,rows.filter(r=>tableIds.includes(r.datasetTableId)||tableIds.includes(r.generalTableId)||tableIds.includes(r.trash?.previousTableId)).map(r=>r.id),null,Date.now());publish();await done;}
+  catch(e){try{tx.abort();}catch{}await done.catch(()=>{});throw e;}
 }

@@ -13,7 +13,7 @@ import {
 } from "../lib/tableSchema";
 
 import { commitColumnLifecycle } from "../lib/columnLifecycle";
-import { purgeColumnValues } from "../../lib/data/db";
+import { purgeColumnValues, assertSchemaIdle, publishSchemaWhenIdle } from "../../lib/data/db";
 
 const CHANGED_EVENT = "setup-tables-changed"; // same-tab "tables were saved" signal
 
@@ -31,7 +31,7 @@ function writeJson(key, value) {
 }
 
 // Reads both keys and rebuilds every table against ITS TEAM's current default columns.
-function readAll() {
+export function readAll() {
   const raw = readJson(GLOBAL_STORAGE_KEY);
   const globalsByTeam = {};
   Object.entries(raw?.byTeam || {}).forEach(([teamId, g]) => {
@@ -106,11 +106,12 @@ export function useTables(teamId) {
     if (existing && draft.schemaSnapshot !== undefined && draft.schemaSnapshot !== JSON.stringify(existing)) throw new Error("Table changed. Close and reopen the form.");
     const globals = globalsOf(cur, teamId);
     if (!validateDraft(draft, mine, editingId, globals).valid) throw new Error("Invalid table or column names. Reopen the form.");
+    if(existing) await assertSchemaIdle(mine.map(t=>t.id));
     const updated = buildTable(draft, existing, globals, teamId);
     const pending = updated.deletedColumns.filter(c => c.purging);
     const next = existing ? cur.tables.map(t => t.id === editingId ? updated : t) : [...cur.tables, updated];
     await commitColumnLifecycle({ pending,
-      persistIntent: () => commit(STORAGE_KEY, next),
+      persistIntent: () => publishSchemaWhenIdle(mine.map(t=>t.id),()=>{if(JSON.stringify(readAll())!==JSON.stringify(cur))throw Error("Schema changed. Close and reopen the form.");commit(STORAGE_KEY, next);}),
       purge: cols => purgeColumnValues(mine.map(t => t.id), cols.map(c => ({ key: c.key, ownerTableId: updated.id }))),
       finalize: cols => {
         const fresh = readAll();
@@ -132,10 +133,11 @@ export function useTables(teamId) {
     const existing = globalsOf(cur, teamId);
     if (schemaSnapshot !== undefined && schemaSnapshot !== JSON.stringify(existing)) throw new Error("Shared columns changed. Close and reopen the form.");
     if (!validateGlobalDraft(draftCols, mine).valid) throw new Error("Invalid shared columns. Reopen the form.");
+    await assertSchemaIdle(mine.map(t=>t.id));
     const next = buildGlobals(draftCols, existing, mine, purgeKeys);
     const pending = next.deletedColumns.filter(c => c.purging);
     await commitColumnLifecycle({ pending,
-      persistIntent: () => commit(GLOBAL_STORAGE_KEY, { byTeam: { ...cur.globalsByTeam, [teamId]: next } }),
+      persistIntent: () => publishSchemaWhenIdle(mine.map(t=>t.id),()=>{if(JSON.stringify(readAll())!==JSON.stringify(cur))throw Error("Schema changed. Close and reopen the form.");commit(GLOBAL_STORAGE_KEY, { byTeam: { ...cur.globalsByTeam, [teamId]: next } });}),
       purge: cols => purgeColumnValues(mine.map(t => t.id), cols.map(c => ({ key: c.key }))),
       finalize: cols => {
         const fresh = readAll();

@@ -77,7 +77,7 @@ export function makeUploadEvent({ rowId, by, table, note = "", at }) {
 const q = (v) => (v === "" || v === null || v === undefined ? "empty" : `"${v}"`);
 
 export function describeEvent(e) {
-  if (e.redacted && (e.type === "edit" || e.type === "bulk-edit")) return `${e.by} changed ${e.columnLabel} (values permanently removed)`;
+  if (e.redacted && (e.type === "edit" || e.type === "bulk-edit" || e.type === "undo")) return `${e.by} changed ${e.columnLabel} (values permanently removed)`;
   switch (e.type) {
     case "archiveBatches": return `${e.by} archived this row's upload batch (dataset only)`;
     case "restoreBatches": return `${e.by} restored this row's upload batch`;
@@ -87,6 +87,7 @@ export function describeEvent(e) {
       return `${e.by} added this row${e.note ? ` (${e.note})` : ""}`;
     case "edit":
       return `${e.by} changed ${e.columnLabel} from ${q(e.from)} to ${q(e.to)}`;
+    case "undo": return `${e.by} undid their change to ${e.columnLabel} from ${q(e.from)} to ${q(e.to)}`;
     case "bulk-edit":
       return `${e.by} changed ${e.columnLabel} from ${q(e.from)} to ${q(e.to)} (bulk change of ${Number(e.bulkCount || 1).toLocaleString()} rows)`;
     case "trash": return `${e.by} moved this row to Trash from ${e.fromTableName || "its previous table"}`;
