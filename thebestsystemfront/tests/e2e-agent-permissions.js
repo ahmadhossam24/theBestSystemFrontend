@@ -19,11 +19,13 @@ const addTable = async (p, name, type) => {
   await p.waitForSelector(`tr:has-text("${name}")`);
 };
 const setupNames = async (p) => (await p.locator('tbody tr td:first-child').allInnerTexts()).map(s => s.trim()).filter(Boolean);
-const sideTables = async (p) => { // expand Data > Datasets
-  if (!(await p.locator('.submenu-item:has-text("Datasets")').count())) await p.locator('.nav-header:has-text("Data")').first().click();
-  const ds = p.locator('.nested-submenu'); if (!(await ds.count())) await p.locator('.submenu-item:has-text("Datasets")').first().click();
+const sideTables = async (p) => { // expand both direct table groups if needed
+  for (const id of ["datasets", "generals"]) {
+    const button = p.getByTestId("sidebar-group-" + id);
+    if (await button.getAttribute("aria-expanded") !== "true") await button.click();
+  }
   await p.waitForTimeout(200);
-  return (await p.locator('a[href^="/tables/"]').evaluateAll(as => as.map(a => a.innerText.trim() + '|' + a.getAttribute('href').split('/')[2]))).sort();
+  return (await p.locator('.sidebar a[href^="/tables/"]').evaluateAll(as => as.map(a => a.innerText.trim() + '|' + a.getAttribute('href').split('/')[2]))).sort();
 };
 const tableHref = async (p, name) => (await p.locator(`tr:has-text("${name}") a:has-text("Open")`).first().getAttribute('href'));
 const colIndex = async (p, label) => (await p.locator('thead th').allInnerTexts()).findIndex(h => h.replace(/\s+/g, ' ').trim().toLowerCase().startsWith(label.toLowerCase()));
@@ -163,8 +165,8 @@ const idb = (p, db, store) => p.evaluate(([db, store]) => new Promise(res => { c
   await p.selectOption('select[aria-label="Table"]', { label: 'Rejection (dataset)' }); await subjectIs({ label: (await p.locator('select[aria-label="Settings for"] option').allInnerTexts()).find(s => s.startsWith('newbie')) });
   await p.click('button[aria-label="Set whole table Hidden"]');
   await as(p, 'newbie');
-  await p.locator('.nav-header:has-text("Data")').first().click(); await p.waitForTimeout(200);
-  ok('hidden table disappears from the agent\'s sidebar', (await p.locator('a[href^="/tables/"]').evaluateAll(a => a.map(x => x.getAttribute('href')))).every(h => !h.endsWith(idRej)));
+  await sideTables(p);
+  ok('hidden table disappears from the agent\'s sidebar', (await p.locator('.sidebar a[href^="/tables/"]').evaluateAll(a => a.map(x => x.getAttribute('href')))).every(h => !h.endsWith(idRej)));
   await open(p, '/tables/' + idRej);
   ok('...and its URL says it is not available', (await p.locator('[data-testid="table-missing"]').count()) === 1 && (await p.locator('tbody tr').count()) === 0);
   await open(p, `/tables/${idRej}/history/${rid}`);

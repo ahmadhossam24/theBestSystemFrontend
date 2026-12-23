@@ -27,7 +27,7 @@ export default function HomePage() {
         {ROLE_LABELS[user.role]}
         {team ? ` · working in ${team.name}${team.branchName ? ` (${team.branchName})` : ""}` : ""}
       </p>
-      <p className="mt-4 text-sm text-slate-500">Use the sidebar to open a table under Data{admin ? ", or jump straight to:" : "."}</p>
+      <p className="mt-4 text-sm text-slate-500">Open All tables or select a dataset or general table in the sidebar.</p>
       {links.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2">
           {links.map(([href, label]) => (

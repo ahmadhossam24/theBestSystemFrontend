@@ -20,11 +20,13 @@ const addTable = async (p, name, type) => {
   await p.waitForSelector(`tr:has-text("${name}")`);
 };
 const setupNames = async (p) => (await p.locator('tbody tr td:first-child').allInnerTexts()).map(s => s.trim()).filter(Boolean);
-const sideTables = async (p) => { // expand Data > Datasets
-  if (!(await p.locator('.submenu-item:has-text("Datasets")').count())) await p.locator('.nav-header:has-text("Data")').first().click();
-  const ds = p.locator('.nested-submenu'); if (!(await ds.count())) await p.locator('.submenu-item:has-text("Datasets")').first().click();
+const sideTables = async (p) => { // expand both direct table groups if needed
+  for (const id of ["datasets", "generals"]) {
+    const button = p.getByTestId("sidebar-group-" + id);
+    if (await button.getAttribute("aria-expanded") !== "true") await button.click();
+  }
   await p.waitForTimeout(200);
-  return (await p.locator('a[href^="/tables/"]').evaluateAll(as => as.map(a => a.innerText.trim() + '|' + a.getAttribute('href').split('/')[2]))).sort();
+  return (await p.locator('.sidebar a[href^="/tables/"]').evaluateAll(as => as.map(a => a.innerText.trim() + '|' + a.getAttribute('href').split('/')[2]))).sort();
 };
 const tableHref = async (p, name) => (await p.locator(`tr:has-text("${name}") a:has-text("Open")`).first().getAttribute('href'));
 const colIndex = async (p, label) => (await p.locator('thead th').allInnerTexts()).findIndex(h => h.replace(/\s+/g, ' ').trim().toLowerCase().startsWith(label.toLowerCase()));
@@ -42,7 +44,7 @@ const editText = async (p, rowNo, col, text) => { const c = await cell(p, rowNo,
   const download = async (click) => { const [d] = await Promise.all([p.waitForEvent('download', { timeout: 20000 }), click()]); const path = await d.path(); const wb = XLSX.readFile(path); return { name: d.suggestedFilename(), wb, rows: (n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' }) }; };
   const rowsText = async () => (await p.locator('body').innerText()).match(/(\d[\d,]*) of (\d[\d,]*) rows/);
   const tableId = async (team, name) => { await open(p, '/setup-table'); await scopeTo(p, team === 'Support' ? 'Alexandria Branch' : 'Cairo Branch', team); return (await tableHref(p, name)).split('/').pop(); };
-  const nav = async () => (await p.locator('.nav-header span').allInnerTexts()).map(s => s.trim());
+  const nav = async () => (await p.locator('.ops-nav-list > li > .ops-nav-link .ops-nav-label').allInnerTexts()).map(s => s.trim());
   const headersOf = async () => (await p.locator('thead th').allInnerTexts()).map(s => s.trim().toLowerCase());
 
   // ============ demo load ============
@@ -147,7 +149,7 @@ const editText = async (p, rowNo, col, text) => { const c = await cell(p, rowNo,
   await (await cell(p, 1, 'Feedback')).dblclick(); ok('sara: Feedback read-only', (await p.locator('tbody select').count()) === 0);
   await editText(p, 1, 'Agent notes', 'sara note'); ok('sara: Agent notes editable', (await (await cell(p, 1, 'Agent notes')).innerText()).trim() === 'sara note');
   await open(p, '/tables/' + idRejSup); ok('sara cannot open Support tables', (await p.locator('[data-testid="table-missing"]').count()) === 1);
-  await as(p, 'emad'); await p.locator('.nav-header:has-text("Data")').first().click(); await p.waitForTimeout(200);
+  await as(p, 'emad'); await sideTables(p);
   const idLeadsB = await (async () => { await as(p, 'director'); return tableId('Sales B', 'Leads'); })(); const idRejB = (await tableHref(p, 'Rejection')).split('/').pop();
   await as(p, 'emad'); await open(p, '/tables/' + idLeadsB);
   ok('emad: Sales B Leads table is hidden from agents', (await p.locator('[data-testid="table-missing"]').count()) === 1);

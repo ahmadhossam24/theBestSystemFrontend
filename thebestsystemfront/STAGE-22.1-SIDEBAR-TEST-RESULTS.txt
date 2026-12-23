@@ -1,0 +1,7 @@
+PASS — 222 sidebar checks (5 roles, existing route inventory, scope isolation, filtered table input, navigation selection, empty/loading states, appearance and component wiring).
+PASS — 94 previous theme hotfix checks.
+PASS — all 9 Stage 22.1 scenario groups.
+PASS — accumulated Stage 22 regression suites.
+PASS — syntax parsing (10 changed/new JavaScript/JSX files).
+PASS — git diff whitespace check.
+NOT RUN — visual browser rendering, old browser scenarios, and manual keyboard/scroll/appearance acceptance (complete application dependencies and Chromium executable unavailable).

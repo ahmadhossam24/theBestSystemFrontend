@@ -58,6 +58,7 @@ eq(noUser.getSnapshot(),DEFAULT_THEME);
 // Guard the picker/shell wiring and top-level menu declaration.
 const shell=readFileSync(new URL('../app/components/org/AppShell.jsx',import.meta.url),'utf8');
 const picker=readFileSync(new URL('../app/settings/appearance/page.js',import.meta.url),'utf8');
+const navModel=readFileSync(new URL("../app/lib/org/sidebarNav.js",import.meta.url),"utf8");
 const sidebar=readFileSync(new URL('../app/components/sidebar.jsx',import.meta.url),'utf8');
 yes(shell.includes('<ThemeContext.Provider value={appearance}>'));
 yes(shell.includes('...themeStyle(palette)'));
@@ -67,6 +68,6 @@ yes(picker.includes('selectTheme(t.id)'));
 yes(!picker.includes('useSession('));
 yes(sidebar.includes('backgroundColor:palette?.sidebar'));
 yes(sidebar.includes('backgroundColor:palette?.accent'));
-yes(sidebar.includes('id: "appearance", label: "Appearance", icon: FaPalette, hasSubmenu: false'));
-eq((sidebar.match(/path: "\/settings\/appearance"/g)||[]).length,1);
+yes(navModel.includes('link("appearance","Appearance","palette","/settings/appearance")'));
+eq((navModel.match(/"\/settings\/appearance"/g)||[]).length,1);
 console.log(`PASS: ${checks} theme hotfix checks (palette application, immediate updates, persistence, account isolation, cross-tab changes, storage failure, shell/picker/menu wiring).`);
