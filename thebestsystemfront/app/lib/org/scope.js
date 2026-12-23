@@ -4,7 +4,7 @@
 //   branch admin  -> any team of his branch
 //   everyone else -> fixed to their own team (no choice)
 // Stored per user in localStorage, and always re-validated against the teams the user can see.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { getOrgService } from "./orgClient.js";
 import { ORG_CHANGED } from "./session.js";
 import { resolveScope } from "./scopeLogic.js";
@@ -24,17 +24,20 @@ export function useScope(user) {
   const [data, setData] = useState({ branches: [], teams: [], ready: false });
   const [stored, setStored] = useState(null);
   const userId = user?.id;
+  const accessKey=JSON.stringify([userId,user?.role,user?.teamId,user?.branchId]);
 
+  const seq=useRef(0);
   const load = useCallback(async () => {
     if (!userId) return;
+    const n=++seq.current;
     const [b, t] = await Promise.all([svc.listBranches(userId), svc.listTeams(userId)]);
-    setData({ branches: b.ok ? b.value : [], teams: t.ok ? t.value : [], ready: true });
-  }, [svc, userId, user?.role, user?.teamId, user?.branchId]);
+    if(n!==seq.current)return;const next={branches:b.ok?b.value:[],teams:t.ok?t.value:[],ready:true,accessKey};setData(old=>JSON.stringify(old)===JSON.stringify(next)?old:next);
+  }, [svc, userId, accessKey]);
 
   useEffect(() => {
     load();
     window.addEventListener(ORG_CHANGED, load);
-    return () => window.removeEventListener(ORG_CHANGED, load);
+    const timer=setInterval(load,5000);return () => {seq.current++;clearInterval(timer);window.removeEventListener(ORG_CHANGED, load);};
   }, [load]);
 
   useEffect(() => {
@@ -58,5 +61,5 @@ export function useScope(user) {
     [userId]
   );
 
-  return { ...data, scope, choose };
+  return { ...data, ready:data.ready&&data.accessKey===accessKey, scope, choose };
 }

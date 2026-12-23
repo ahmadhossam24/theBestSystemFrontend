@@ -71,6 +71,7 @@ export function useTables(teamId) {
   useEffect(() => {
     const reread = () => {
       const next = readAll();
+      if(JSON.stringify(ref.current)===JSON.stringify(next))return;
       ref.current = next;
       setState(next);
     };
@@ -79,9 +80,11 @@ export function useTables(teamId) {
     };
     window.addEventListener("storage", onStorage);
     window.addEventListener(CHANGED_EVENT, reread);
+    window.addEventListener("focus",reread);const timer=setInterval(reread,5000);
     return () => {
       window.removeEventListener("storage", onStorage);
       window.removeEventListener(CHANGED_EVENT, reread);
+      window.removeEventListener("focus",reread);clearInterval(timer);
     };
   }, []);
 

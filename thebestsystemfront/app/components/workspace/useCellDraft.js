@@ -1,7 +1,7 @@
 "use client";
 import {useLayoutEffect,useRef,useState} from 'react';
-export function useCellDraft(value,onSave,onClose){
-  const [draft,setDraft]=useState(value??''),[saving,setSaving]=useState(false),[error,setError]=useState('');
+export function useCellDraft(value,onSave,onClose,initialDraft){
+  const [draft,setDraft]=useState(initialDraft??value??''),[saving,setSaving]=useState(false),[error,setError]=useState('');
   const inputRef=useRef(null), done=useRef(false);
   useLayoutEffect(()=>{const el=inputRef.current;el?.focus();if(el?.type==='text')el.select();},[]);
   const finish=async(save,move)=>{

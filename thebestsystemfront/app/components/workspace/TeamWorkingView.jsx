@@ -5,6 +5,7 @@ export default function TeamWorkingView({state,view,admin,editing}){
   const [name,setName]=useState(''),[instruction,setInstruction]=useState(''),[publishMode,setPublishMode]=useState('prioritize');
   const [audit,setAudit]=useState(null);
   const displayed=view.teamMode?view.published:published;
+  const pending=view.teamMode&&view.published.revision!==published.revision;
   const active=published.status==='active',unavailable=published.status==='unavailable',canChange=admin&&!busy&&!editing&&Number.isSafeInteger(published.revision);
   return <section className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm" aria-label="Team working view">
     <div className="flex flex-wrap items-center gap-2">
@@ -12,13 +13,14 @@ export default function TeamWorkingView({state,view,admin,editing}){
       {displayed.status==='active'&&<span className="rounded bg-blue-100 px-2 py-1 text-blue-800">{displayed.active.mode==='focus'?'Focus':'Prioritize'}</span>}
       <button className="ops-grid-button" aria-pressed={view.teamMode} disabled={editing||!active} onClick={()=>setMode('team')}>Team view</button>
       <button className="ops-grid-button" aria-pressed={!view.teamMode} disabled={editing} onClick={()=>setMode('personal')}>Personal view</button>
-      <button className="ops-grid-button" disabled={busy} onClick={refresh}>Refresh team view</button>
+      <button className="ops-grid-button" disabled={busy} onClick={()=>refresh()}>Refresh team view</button>
       {busy&&<span>Checking…</span>}
     </div>
     {displayed.status==='active'&&<div className="mt-2"><strong>{displayed.active.name}</strong><p className="whitespace-pre-wrap text-slate-700">{displayed.active.instruction}</p><p className="text-xs text-slate-500">Published by {displayed.active.publishedBy} · revision {displayed.revision} · {displayed.active.mode==='focus'?'Matching rows only in Team view.':'Matching rows first; other eligible rows follow.'}</p></div>}
     {unavailable&&!view.teamMode&&<p className="mt-2 text-amber-800" role="status">The team view is unavailable. Use your personal view.</p>}
     {published.status==='none'&&!view.teamMode&&<p className="mt-2 text-slate-600">No team view is published. Your personal filters are available.</p>}
     {view.teamMode&&<p className="mt-2 text-slate-600">Team ordering and filters are published. Switch to Personal view to search or sort independently.</p>}
+    {pending&&!editing&&<p className="mt-2 text-xs text-amber-800">New team priorities are available. Current working order is preserved until you finish or switch views. <button className="ops-grid-button" onClick={()=>setMode('team')}>Apply latest team view</button></p>}
     {editing&&<p className="mt-2 text-xs text-slate-600">Ordering changes wait until the current edit finishes.</p>}
     {admin&&<div className="mt-3 border-t border-slate-200 pt-3">
       <p className="mb-2 text-slate-600">Build filters and sorting in Personal view, then publish them to the team. Draft changes do not affect agents. Publish only instructions intended for the whole team. Views using hidden fields are unavailable to affected agents.</p>

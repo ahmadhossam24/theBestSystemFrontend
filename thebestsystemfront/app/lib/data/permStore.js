@@ -18,15 +18,17 @@ export function usePerms() {
   const [perms, setPerms] = useState(emptyPerms());
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    const sync = () => setPerms(read());
+    const sync = () => {const next=read();setPerms(old=>JSON.stringify(old)===JSON.stringify(next)?old:next);};
     sync();
     setReady(true);
     const onStorage = (e) => e.key === PERMS_KEY && sync();
     window.addEventListener(EVT, sync);
     window.addEventListener("storage", onStorage);
+    window.addEventListener("focus",sync);const timer=setInterval(sync,5000);
     return () => {
       window.removeEventListener(EVT, sync);
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener("focus",sync);clearInterval(timer);
     };
   }, []);
   // update(fn): fn gets the CURRENT stored perms and returns the new ones

@@ -2,6 +2,7 @@
 // Database "ops-org-v2" - a new name on purpose, so it can never clash with the older data.
 // Same contract as memoryRepo.js. Swapping this file for calls to a real server is the
 // only change a Django backend needs on this side.
+import {publishLive} from "../data/liveEvents.js";
 import { STORES } from "./memoryRepo.js";
 
 const DB_NAME = "ops-org-v2";
@@ -44,7 +45,7 @@ export function createIdbRepo() {
       const names = [...new Set(ops.map((o) => o.store))];
       return new Promise((resolve, reject) => {
         const tx = d.transaction(names, "readwrite");
-        tx.oncomplete = () => resolve();
+        tx.oncomplete = () => {publishLive("org");resolve();};
         tx.onabort = () => reject(tx.error || new Error("Transaction aborted"));
         tx.onerror = () => {}; // the abort handler reports it
         for (const op of ops) {
@@ -59,7 +60,7 @@ export function createIdbRepo() {
       return new Promise((resolve, reject) => {
         const tx = d.transaction(STORES, "readwrite");
         STORES.forEach((s) => tx.objectStore(s).clear());
-        tx.oncomplete = () => resolve();
+        tx.oncomplete = () => {publishLive("org");resolve();};
         tx.onerror = () => reject(tx.error);
       });
     },

@@ -42,7 +42,7 @@ export function useOrgSnapshot(actor) {
   }, [svc, actor.id, actor.role, admin]);
 
   useEffect(() => {
-    load();
+    load();window.addEventListener(ORG_CHANGED,load);return()=>window.removeEventListener(ORG_CHANGED,load);
   }, [load]);
 
   const org = useMemo(

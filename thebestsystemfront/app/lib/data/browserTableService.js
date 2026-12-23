@@ -10,8 +10,21 @@ const prepare=tables=>{
   return prepared.get(key);
 };
 let simulatedOffline=false;
-export const setSimulatedOffline=value=>{simulatedOffline=!!value;};
+export const setSimulatedOffline=value=>{simulatedOffline=!!value;if(typeof window!=='undefined')window.dispatchEvent(new Event("ops-connection-changed"));};
 export const isSimulatedOffline=()=>simulatedOffline;
 const connected=()=>!simulatedOffline&&(typeof navigator==='undefined'||navigator.onLine!==false);
-// Browser-only adapter. Notifications are same-instance, not cross-tab or server events.
-export const browserTableService = createTableService({queryRows:getRowsForTable,getRow,getHistory,commit:putRows,prepare,getRowByNumber,batchSnapshot:getBatchSnapshot,teamRows:teamRowsForDuplicates,commitArchive:commitBatchMutation,lease:changeLease,leases:getLeases,connected});
+// Browser-only adapter. Storage emits committed local-demo invalidations; not server events.
+const inner = createTableService({queryRows:getRowsForTable,getRow,getHistory,commit:putRows,prepare,getRowByNumber,batchSnapshot:getBatchSnapshot,teamRows:teamRowsForDuplicates,commitArchive:commitBatchMutation,lease:changeLease,leases:getLeases,connected});
+
+export const browserTableService={...inner,
+  async mutate(context,command,options){
+    const get=()=>typeof context==='function'?context():context;
+    const initial=get();if(initial?.validateLive){try{await initial.validateLive();}catch(e){return {ok:false,code:'forbidden',message:e.message};}}
+    if(get()!==initial)return {ok:false,code:'conflict',message:'Access or settings changed. Review and retry.'};
+    return inner.mutate(context,command,options);
+  },
+  async lease(ctx,command){
+    if(command.action!=='release'&&ctx?.validateLive){try{await ctx.validateLive();}catch(e){return {ok:false,code:'forbidden',message:e.message};}}
+    return inner.lease(ctx,command);
+  }
+};

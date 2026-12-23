@@ -1,58 +1,36 @@
 "use client";
-// Who is using the app right now. The user id is kept in localStorage ("ops-session-v2") and the
-// account itself is re-read from the org service, so deleting or demoting someone takes effect at once.
-// Next stage replaces the temporary "switch user" bar with a real sign-in page; this hook stays.
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
-import { getOrgService } from "./orgClient.js";
-
-const KEY = "ops-session-v2";
-const EVT = "ops-session-changed";
-export const ORG_CHANGED = "ops-org-changed";
-
-const readId = () => {
-  try {
-    return localStorage.getItem(KEY) || null;
-  } catch {
-    return null;
-  }
-};
-const subscribe = (cb) => {
-  window.addEventListener(EVT, cb);
-  window.addEventListener("storage", cb);
-  return () => {
-    window.removeEventListener(EVT, cb);
-    window.removeEventListener("storage", cb);
-  };
-};
-
-export const setSessionUser = (id) => {
-  try {
-    if (id) localStorage.setItem(KEY, id);
-    else localStorage.removeItem(KEY);
-  } catch {}
-  window.dispatchEvent(new Event(EVT));
-};
-
-// Call after anything that may have changed the signed-in account (rename, role change ...).
-export const notifyOrgChanged = () => window.dispatchEvent(new Event(ORG_CHANGED));
-
-export function useSession() {
-  const userId = useSyncExternalStore(subscribe, readId, () => undefined); // undefined = still on the server
-  const [state, setState] = useState({ loading: true, user: null });
-
-  const refresh = useCallback(async () => {
-    if (userId === undefined) return;
-    if (!userId) return setState({ loading: false, user: null });
-    const user = await getOrgService().getUser(userId);
-    if (!user) setSessionUser(null); // deleted account: sign out
-    setState({ loading: false, user });
-  }, [userId]);
-
-  useEffect(() => {
-    refresh();
-    window.addEventListener(ORG_CHANGED, refresh);
-    return () => window.removeEventListener(ORG_CHANGED, refresh);
-  }, [refresh]);
-
-  return { loading: state.loading, user: state.user, signIn: setSessionUser, signOut: () => setSessionUser(null) };
+import {useEffect,useState,useSyncExternalStore} from 'react';
+import {getOrgService} from './orgClient.js';
+import {initializeDemoTab,currentTabId,readDemoActor,writeDemoActor} from './demoSession.js';
+import {subscribeLive,publishLive} from '../data/liveEvents.js';
+const EVT='ops-session-changed';
+export const ORG_CHANGED='ops-org-changed';
+const readId=()=>currentTabId()?readDemoActor():undefined;
+const subscribe=cb=>{window.addEventListener(EVT,cb);return()=>window.removeEventListener(EVT,cb);};
+export const setSessionUser=async id=>{await initializeDemoTab();writeDemoActor(id);window.dispatchEvent(new Event(EVT));};
+export const notifyOrgChanged=()=>publishLive('org');
+let bridge=false;
+function startBridge(){if(!bridge){bridge=true;subscribeLive(e=>{if(e.kind==='org')window.dispatchEvent(new Event(ORG_CHANGED));});}}
+export function useSession(){
+  const userId=useSyncExternalStore(subscribe,readId,()=>undefined);
+  const [state,setState]=useState({id:undefined,loading:true,user:null});
+  useEffect(()=>{startBridge();initializeDemoTab().then(()=>window.dispatchEvent(new Event(EVT)));},[]);
+  useEffect(()=>{
+    let live=true,sequence=0;
+    const refresh=async()=>{
+      const n=++sequence;
+      if(userId===undefined)return;
+      if(!userId){setState({id:userId,loading:false,user:null});return;}
+      try{
+        const user=await getOrgService().getUser(userId);
+        if(!live||n!==sequence||readId()!==userId)return;
+        if(!user){setSessionUser(null);return;}
+        setState(old=>old.id===userId&&JSON.stringify(old.user)===JSON.stringify(user)?old:{id:userId,loading:false,user});
+      }catch{if(live&&n===sequence)setState({id:userId,loading:false,user:null});}
+    };
+    refresh();window.addEventListener(ORG_CHANGED,refresh);
+    const timer=setInterval(refresh,5000); // missed org invalidation fallback
+    return()=>{live=false;clearInterval(timer);window.removeEventListener(ORG_CHANGED,refresh);};
+  },[userId]);
+  return {loading:userId===undefined||state.id!==userId||state.loading,user:state.id===userId?state.user:null,signIn:setSessionUser,signOut:()=>setSessionUser(null)};
 }

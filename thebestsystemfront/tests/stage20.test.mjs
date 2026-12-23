@@ -21,7 +21,7 @@ const transfer=async(actor,row,tableId='d',targetId='g',opts={})=>{const c={type
 const rows=unwrap(await svc.mutate(admin,{type:'import',tableId:'d',records:[{values:{name:'one',agent:'other',contactPhone:'01000000000'}},{values:{name:'two',contactPhone:'01000000000'}},{values:{name:'three',feedback:'Accepted'}},{values:{name:'four'}}],fileName:'test.xlsx',submissionId:'batch20'})).rows;
 const [r1,r2,r3,r4]=rows;
 let res1,res2,lock;
-await check('schema v4 and persisted leases store',async()=>{const c=await db.openDb();assert.equal(c.version,4);assert(c.objectStoreNames.contains('leases'));assert.equal(rows.length,4);});
+await check('schema v5 and persisted leases store',async()=>{const c=await db.openDb();assert.equal(c.version,5);assert(c.objectStoreNames.contains('leases'));assert.equal(rows.length,4);});
 await check('concurrent same row reservations exactly one winner',async()=>{const results=await Promise.all([acquire(a,r1,'reservation'),acquire(b,r1,'reservation','d','name',svc2)]);assert.equal(results.filter(x=>x.ok).length,1);const winner=results[0].ok?a:b;await release(winner,results.find(x=>x.ok).value.lease);});
 await check('reservation independent of phone, assignment unchanged',async()=>{res1=unwrap(await acquire(a,r1,'reservation'));res2=unwrap(await acquire(b,r2,'reservation'));assert.equal((await db.getRow(r1.id)).values.agent,'other');assert.equal((await db.getRow(r2.id)).values.agent??'','');assert.equal((await db.getHistory(r1.id)).length,1);});
 await check('same user different session cannot reserve other row or renew original',async()=>{assert.equal((await acquire(a2,r3,'reservation')).ok,false);assert.equal((await svc.lease(a2,{...res1.lease,tableId:'d',action:'renew'})).ok,false);});

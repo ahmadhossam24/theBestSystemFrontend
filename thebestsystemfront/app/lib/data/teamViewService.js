@@ -15,6 +15,7 @@ export function createTeamViewService(repo,queryRows,{now=()=>new Date(),agentOp
       // Recheck current actor/schema after async validation input.
       const fresh=get();if(fresh!==ctx)return failure('conflict','Access or settings changed. Review and try again.');
       const built=clear?success(null):buildTeamView(ctx,s,draft,rows,agentNames);if(!built.ok)return built;
+      ctx.validateStored?.();
       const result=await repo.change({teamId:s.table.teamId,tableId:id,expectedRevision,active:built.value,actor:{id:s.user.id,name:s.user.displayName||s.user.username||'Admin'},at:now().toISOString()});
       if(result.conflict)return failure('conflict','Another admin changed the team view. Refresh and review before replacing it.');
       if(!result.unchanged)notify({type:'teamViewChanged',teamId:s.table.teamId,tableId:id,revision:result.record.revision});
