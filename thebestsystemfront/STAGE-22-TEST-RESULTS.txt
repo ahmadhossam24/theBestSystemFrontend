@@ -1,0 +1,119 @@
+STAGE 22 — VALIDATION RESULTS
+Execution date: 2026-12-23
+Node v24.24.0; fake-indexeddb from existing tests dependency.
+All results below are from this execution, not estimates or human timings.
+
+Accumulated regression (after code change):
+  legacy role/permission matrix        2322
+  legacy service (memory + IndexedDB)   268 (includes 8 other checks)
+  stages 13/14/15/16/17/18/19/20       21/40/26/27/22/23/26/25
+  stage 21 domain tests                  14
+  stage 21 native BroadcastChannel        4
+  seed/routes/perms.data/export       17/59/39/15
+  TOTAL 2948 reported passing checks; zero suite failures.
+  All commands exited successfully. The memory and IndexedDB 130+130
+  subtotals are included in the 268 total, not counted twice.
+
+New Stage 22: 8 scenario groups passed at 5,000 rows/10 simulated agents
+and 8 at 20,000 rows/20 simulated agents (16 groups total, each contains
+multiple assertions). Fake IndexedDB was used with the real row service
+and independent actor-service instances for contention. Not 20 browser
+tabs, actual agents, or remote clients. Same-row race yielded exactly one
+winner. Native BroadcastChannel checks use actual Node workers, separate
+from the fake database tests.
+
+Static syntax review:
+  107 app JS/JSX sources parsed with TypeScript JSX parser, zero syntax
+  diagnostics. Stage 22 runner/test/fixture/generator passed node --check.
+  git diff --check passed.
+  Not a Next.js build, runtime import resolution check or type check.
+
+Performance measurement method:
+  View-only A/B uses the same deterministic input, one warm-up then five
+  runs per computation, reported min/median/max; separate Node processes.
+  No browser rendering, network, React or GC control. Time includes
+  assertion checks and pagination; import/query/archive measurements in
+  the full suite are one observed execution, not p95.
+  Pilot data deliberately share a timestamp and fixed column count.
+  Before: activeWindow called repeatedly during per-row evaluation.
+  After: same Cairo business calendar window computed once per view.
+  20,000-row Prioritize median 221.7 -> 134.3 ms in the A/B run.
+  20,000-row Focus median 239.9 -> 107.9 ms in the A/B run.
+  Team view is still ~100–130 ms in the 20k post-change domain scenarios;
+  actual agent-machine response must be measured. No production SLA implied.
+  Personal-search timing varied across runs. Only measured team-view
+  improvement is attributed to the code change; no other speed claim.
+
+Not run:
+  Full Next.js build / UI tests: root package manifest and frontend
+  runtime dependencies absent from supplied source archive, Chromium
+  launcher present but binary missing (/usr/lib/chromium/chromium).
+  Excel generator syntax validated; actual XLSX writing/import through UI
+  requires project's existing xlsx package, not available here. Synthetic
+  header mapping/record conversion was exercised directly in Node.
+  No actual human pilot, accessibility certification, Sheets baseline,
+  real-network load test or security/production sign-off.
+
+Manual pilot required before Stage 23; see STAGE-22-PILOT.md.
+
+=== View-only benchmark BEFORE ===
+=== Synthetic Stage 22 5000 rows, 10 agents ===
+MEASURE personal search + choice filter + sort + page min/median/max 0.5 0.6 4.0 ms
+MEASURE team Prioritize + page min/median/max 54.3 57.6 62.4 ms
+MEASURE team Focus + page min/median/max 52.6 55.1 61.5 ms
+=== Synthetic Stage 22 20000 rows, 20 agents ===
+MEASURE personal search + choice filter + sort + page min/median/max 1.9 2.4 14.6 ms
+MEASURE team Prioritize + page min/median/max 214.4 221.7 274.1 ms
+MEASURE team Focus + page min/median/max 209.5 239.9 336.9 ms
+
+=== View-only benchmark AFTER ===
+=== Synthetic Stage 22 5000 rows, 10 agents ===
+MEASURE personal search + choice filter + sort + page min/median/max 0.6 1.5 2.7 ms
+MEASURE team Prioritize + page min/median/max 32.9 40.6 42.8 ms
+MEASURE team Focus + page min/median/max 23.8 29.5 37.2 ms
+=== Synthetic Stage 22 20000 rows, 20 agents ===
+MEASURE personal search + choice filter + sort + page min/median/max 3.9 4.9 10.8 ms
+MEASURE team Prioritize + page min/median/max 106.2 134.3 178.5 ms
+MEASURE team Focus + page min/median/max 105.9 107.9 121.9 ms
+
+=== Final synthetic workloads ===
+=== Synthetic Stage 22 5000 rows, 10 agents ===
+MEASURE import batch (fake IndexedDB) 701.3 ms
+PASS spreadsheet header conversion, duplicate warnings and atomic numbered import
+MEASURE query (fake IndexedDB + date scope) 158.3 ms
+MEASURE personal search + choice filter + sort + page min/median/max 1.7 3.1 9.9 ms
+MEASURE team Prioritize + page min/median/max 29.8 34.6 39.3 ms
+MEASURE team Focus + page min/median/max 29.1 29.3 32.2 ms
+PASS authoritative query and view computation at target row count
+MEASURE same-row reservation race 6.9 ms
+PASS all actors race for one row, one winner; ownership tokens never exposed to peers
+MEASURE distinct-row concurrent reservations 3.9 ms
+MEASURE all agents complete two locked edits and release 37.9 ms
+PASS independent actors reserve distinct IDs, even same phone, copy, manually assign, save feedback, release and select next
+PASS published Prioritize/Focus, conflict protected publication, personal search and working order stabilization
+PASS agent transfers, retransfers, trashes and retransfers with history and identity intact
+MEASURE archive full pilot batch (preview + commit) 662.7 ms
+MEASURE restore full pilot batch (preview + commit) 615.2 ms
+PASS archive blocks active work; selected and batch archive/restore preserve independent general membership
+PASS role boundaries, clipboard projection, history and active-date calendar rollover
+8 Stage 22 scenario groups passed for 5000 rows / 10 agents
+=== Synthetic Stage 22 20000 rows, 20 agents ===
+MEASURE import batch (fake IndexedDB) 2453.5 ms
+PASS spreadsheet header conversion, duplicate warnings and atomic numbered import
+MEASURE query (fake IndexedDB + date scope) 434.5 ms
+MEASURE personal search + choice filter + sort + page min/median/max 9.3 12.2 16.1 ms
+MEASURE team Prioritize + page min/median/max 117.7 125.9 135.9 ms
+MEASURE team Focus + page min/median/max 122.4 131.6 132.9 ms
+PASS authoritative query and view computation at target row count
+MEASURE same-row reservation race 6.0 ms
+PASS all actors race for one row, one winner; ownership tokens never exposed to peers
+MEASURE distinct-row concurrent reservations 5.5 ms
+MEASURE all agents complete two locked edits and release 71.4 ms
+PASS independent actors reserve distinct IDs, even same phone, copy, manually assign, save feedback, release and select next
+PASS published Prioritize/Focus, conflict protected publication, personal search and working order stabilization
+PASS agent transfers, retransfers, trashes and retransfers with history and identity intact
+MEASURE archive full pilot batch (preview + commit) 2924.7 ms
+MEASURE restore full pilot batch (preview + commit) 2972.9 ms
+PASS archive blocks active work; selected and batch archive/restore preserve independent general membership
+PASS role boundaries, clipboard projection, history and active-date calendar rollover
+8 Stage 22 scenario groups passed for 20000 rows / 20 agents

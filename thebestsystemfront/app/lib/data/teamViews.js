@@ -1,7 +1,7 @@
 // Stage 19: pure view contracts. Team views are presentation rules, never authorization.
 import {openTable,displayColumns,success,failure} from './tableService.js';
 import {NO_DATASET} from './rowModel.js';
-import {DESTINATION_CELL,activeMembership,historicalMatch} from './lifecycle.js';
+import {DESTINATION_CELL,activeMembership,activeWindow,historicalMatch} from './lifecycle.js';
 import {EMPTY,filterRows,buildFilterOptions,filterableColumns} from './filtering.js';
 import {datasetRows,sortRows,ROW_NUMBER_SORT} from './tableView.js';
 const invalid=()=>failure('invalid','Invalid team view. Check the filters, sort and instruction.');
@@ -53,7 +53,9 @@ export function projectTeamView(ctx,scope,record){
   return {status:'active',revision:record.revision,teamId:record.teamId,tableId:record.tableId,active:v};
 }
 export function evaluateTeamView(rows,columns,tables,v,table,now=new Date()){
-  const eligible=rows.filter(r=>(!r.teamId||r.teamId===table.teamId)&&activeMembership(r,table,now));
+  // A view uses one business-calendar boundary for the entire snapshot.
+  const window=activeWindow(now);
+  const eligible=rows.filter(r=>(!r.teamId||r.teamId===table.teamId)&&activeMembership(r,table,window));
   const filtered=filterRows(datasetRows(eligible,v.datasetFilter),columns,tables,'',v.filters);
   const matches=new Set(filterRows(filtered,columns.filter(c=>v.searchCells.includes(c.cellId)),tables,v.search,{}).map(r=>r.id));
   const sorted=sortRows(eligible,columns,tables,v.sort);

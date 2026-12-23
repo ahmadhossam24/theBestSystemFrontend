@@ -7,7 +7,6 @@ ask noor atef if she need to filter all rows except for specific value for ex: i
 admin force release all agents reservations and locks is not implemented 
 what will happen when internet disconnect scenario
 we need to stick the actions column in tables    
-we need to make the message reserved by you with different colors reserved by another users
+we need to make the message reserved by you with different colors reserved by another users or change entire row color
 we need better ui ux to distinguesh between team view showed or personal view showed
-need better ui ux to clearify the row agent preserves like the entire row coloured
-archive ui has a problem the confirmation message appears at top and user dont know (should scroll automatically to the mesaage at least)
+archive and team trash ui has a problem the confirmation message appears at top and user dont know (should scroll automatically to the mesaage at least)
