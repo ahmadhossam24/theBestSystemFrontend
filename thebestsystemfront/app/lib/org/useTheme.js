@@ -1,12 +1,19 @@
 "use client";
-import {useEffect,useState} from "react";
-import {normalizeTheme,themeKey} from "./themePrefs.js";
-const EVENT="ops-theme-changed";
-export function useTheme(id){
- const [state,setState]=useState({id:null,theme:"ocean"});
- useEffect(()=>{const load=()=>{let theme="ocean";try{if(id)theme=normalizeTheme(localStorage.getItem(themeKey(id)));}catch{}setState({id,theme});};
- load();window.addEventListener(EVENT,load);const storage=e=>{if(e.key===themeKey(id))load();};window.addEventListener("storage",storage);
- return()=>{window.removeEventListener(EVENT,load);window.removeEventListener("storage",storage);};},[id]);
- return state.id===id?state.theme:"ocean";
+import {createContext,useContext,useMemo,useSyncExternalStore} from "react";
+import {createThemeStore,DEFAULT_THEME,themePalette} from "./themePrefs.js";
+
+export const ThemeContext=createContext(null);
+const serverTheme=()=>DEFAULT_THEME;
+function browserStorage(){
+ try{return typeof window!=="undefined"?window.localStorage:null;}catch{return null;}
 }
-export function chooseTheme(id,theme){if(!id)return;localStorage.setItem(themeKey(id),normalizeTheme(theme));window.dispatchEvent(new Event(EVENT));}
+export function useThemePreference(id){
+ const store=useMemo(()=>createThemeStore(id,browserStorage(),typeof window!=="undefined"?window:null),[id]);
+ const theme=useSyncExternalStore(store.subscribe,store.getSnapshot,serverTheme);
+ return useMemo(()=>({theme,palette:themePalette(theme),selectTheme:store.select}),[theme,store]);
+}
+export function useTheme(){
+ const context=useContext(ThemeContext);
+ if(!context)throw new Error("Appearance must be rendered inside the authenticated app shell.");
+ return context;
+}

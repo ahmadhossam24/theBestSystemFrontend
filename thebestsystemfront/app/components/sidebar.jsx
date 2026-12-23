@@ -115,6 +115,7 @@ function buildSections(tables, loaded, role) {
         { id: "reports-user-reports", label: "User Reports", icon: FaChartLine, path: "/xxx" },
       ],
     },
+    { id: "appearance", label: "Appearance", icon: FaPalette, hasSubmenu: false, path: "/settings/appearance" },
     {
       id: "settings",
       label: "Settings",
@@ -123,7 +124,6 @@ function buildSections(tables, loaded, role) {
       submenuItems: [
         { id: "settings-general", label: "General", icon: FaGlobe, path: "/xxx" },
         { id: "settings-security", label: "Security", icon: FaLock, path: "/xxx" },
-        { id: "settings-appearance", label: "Appearance", icon: FaPalette, path: "/settings/appearance" },
       ],
     },
     { id: "auditlog", label: "Audit Log", icon: FaHistory, hasSubmenu: false, path: "/xxx" },
@@ -141,7 +141,7 @@ const pathMatches = (pathname, path) => !!path && (pathname === path || (path!==
 const itemActive = (pathname, item) =>
   pathMatches(pathname, item.path) || !!item.submenuItems?.some((s) => itemActive(pathname, s));
 
-export default function Sidebar({ user, scopeState, onScopeChange }) {
+export default function Sidebar({ user, scopeState, onScopeChange, palette }) {
   const pathname = usePathname();
   const { signOut } = useSession();
   const { branches, teams, scope } = scopeState;
@@ -173,9 +173,9 @@ export default function Sidebar({ user, scopeState, onScopeChange }) {
   }, [pathname, sections]);
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar-brand">
-        <h1>The Best</h1>
+    <aside className="sidebar" style={{backgroundColor:palette?.sidebar,borderColor:palette?.border}}>
+      <div className="sidebar-brand" style={{backgroundColor:palette?.accent,borderColor:palette?.border}}>
+        <h1 style={palette?{background:"none",color:"#fff",WebkitTextFillColor:"#fff"}:undefined}>The Best</h1>
       </div>
       <div className="border-b border-slate-100 pb-2" data-testid="actor-bar">
         <div className="px-4 pt-1 text-sm">

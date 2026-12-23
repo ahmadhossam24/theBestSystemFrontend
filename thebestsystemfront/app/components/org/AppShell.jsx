@@ -9,7 +9,8 @@ import { usePathname, useRouter } from "next/navigation";
 import {useScope} from "../../lib/org/scope.js";
 import {tableScopeMismatch} from "../../lib/org/scopeLogic.js";
 import {useTables} from "../../setup-table/hooks/useTables";
-import {useTheme} from "../../lib/org/useTheme.js";
+import {ThemeContext,useThemePreference} from "../../lib/org/useTheme.js";
+import {themeStyle} from "../../lib/org/themePrefs.js";
 import Sidebar from "../sidebar.jsx";
 import { getOrgService } from "../../lib/org/orgClient.js";
 import { useSession } from "../../lib/org/session.js";
@@ -22,7 +23,8 @@ export default function AppShell({ children }) {
   const router = useRouter();
   const { loading, user } = useSession();
   const scopeState=useScope(user),{tables,loaded:tablesReady}=useTables();
-  const theme=useTheme(user?.id);
+  const appearance=useThemePreference(user?.id);
+  const {theme,palette}=appearance;
   const [switching,setSwitching]=useState(false),[scopeError,setScopeError]=useState("");
   const mismatch=scopeState.ready&&tablesReady&&tableScopeMismatch(pathname,scopeState.scope,tables,scopeState.teams);
   const dataPage=pathname==="/tables"||pathname?.startsWith("/tables/");
@@ -58,11 +60,12 @@ export default function AppShell({ children }) {
   if (loading || firstRun === null || firstRun || !user) return <Loading />;
 
   return (
-    <div data-theme={theme} style={{ display: "flex", height: "100vh" }}>
-      <div style={{display:sidebarHidden?"none":"block",flexShrink:0}}><Sidebar user={user} scopeState={scopeState} onScopeChange={changeScope} /></div>
-      <main style={{ flex: 1, minWidth: 0, padding: "24px", background: "var(--ops-canvas)", overflow: "auto" }}>
+    <ThemeContext.Provider value={appearance}>
+    <div data-theme={theme} style={{ ...themeStyle(palette), display: "flex", height: "100vh" }}>
+      <div style={{display:sidebarHidden?"none":"block",flexShrink:0}}><Sidebar user={user} scopeState={scopeState} onScopeChange={changeScope} palette={palette} /></div>
+      <main style={{ flex: 1, minWidth: 0, padding: "24px", background: palette.canvas, overflow: "auto" }}>
         <button type="button" onClick={toggleSidebar} aria-expanded={!sidebarHidden} className="mb-2 rounded-md border border-slate-200 bg-white px-3 py-1 text-sm text-slate-600">{sidebarHidden?"Show sidebar":"Hide sidebar"}</button>
-        <div style={{ background: "var(--ops-surface)", borderRadius: "24px", padding: "24px", minHeight: "100%" }}>
+        <div style={{ background: "var(--ops-surface)", borderTop: "4px solid "+palette.accent, borderRadius: "24px", padding: "24px", minHeight: "100%" }}>
           {scopeError&&<p role="alert" className="mb-3 rounded bg-red-50 p-2 text-red-700">{scopeError}</p>}
           {(switching||mismatch||dataPage&&(!scopeState.ready||!tablesReady)) ? <div className="ops-loading" role="status"><span className="ops-spinner"/> Loading selected team…</div> : canOpenPath(user, pathname) ? (
             children
@@ -77,5 +80,6 @@ export default function AppShell({ children }) {
         </div>
       </main>
     </div>
+    </ThemeContext.Provider>
   );
 }
