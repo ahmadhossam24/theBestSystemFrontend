@@ -8,6 +8,7 @@
 //   resource  what it is about: { teamId } | { branchId } | { user, next } | { role, teamId, branchId }
 //   org       { branches, teams, users } - used to find which branch a team is in
 // ---------------------------------------------------------------------------
+import {historicalAccess,historicGrantRole} from "./historicalAccess.js";
 import { RANK, isAdminRole, isTeamRole } from "./roles.js";
 
 export const ACTIONS = [
@@ -18,7 +19,7 @@ export const ACTIONS = [
   "table.view", "table.create", "table.editStructure", "table.delete", "defaultColumns.edit",
   "row.view", "row.edit", "row.import", "row.export", "row.bulkEdit", "row.transfer",
   "agentPerms.manage",
-  "audit.view",
+  "audit.view", "row.historicalView", "row.historicalExport", "user.historicalAccess",
 ];
 
 const teamOf = (org, teamId) => (teamId ? org?.teams?.find((t) => t.id === teamId) || null : null);
@@ -142,6 +143,9 @@ export function can(actor, action, resource = {}, org = {}) {
       if (role === "agent") return r.agentCanEdit === true; // decided by the agent-permission settings
       return true;
 
+    case "row.historicalView": return historicalAccess(actor).view&&inScope(actor,r,org);
+    case "row.historicalExport": return historicalAccess(actor).export&&inScope(actor,r,org);
+    case "user.historicalAccess": return role==="director"&&!!r.user&&!r.user.deletedAt&&historicGrantRole(r.user.role);
     case "audit.view":
       return admin;
 

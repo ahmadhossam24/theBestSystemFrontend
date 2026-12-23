@@ -9,7 +9,7 @@ import {matchingRows} from './stage18-app/lib/data/tableView.js';
 const columns=['name','contactPhone','agent','uploadDate','feedback'].map(key=>({key,label:key,origin:'fixed',type:key==='uploadDate'?'date':'text',readOnly:key==='uploadDate',options:[]}));
 const t=(id,name,tableType='general',teamId='a')=>({id,name,tableType,teamId,columns});
 const d=t('d','Daily','dataset'),g=t('g','Accepted'),h=t('h','Rejected'),x=t('x','Foreign','general','b');const tables=[d,g,h,x],teams=[{id:'a'},{id:'b'}];
-const ctx=(role='teamAdmin',teamId='a',perms=emptyPerms())=>({user:{id:role,role,teamId,displayName:role},teams,tables,perms,globalsByTeam:{}});
+const ctx=(role='teamAdmin',teamId='a',perms=emptyPerms())=>({user:{id:role,role,teamId,displayName:role,historicalAccess:{view:true,export:true}},teams,tables,perms,globalsByTeam:{}});
 const repo={queryRows:db.getRowsForTable,getRow:db.getRow,getHistory:db.getHistory,commit:db.putRows,prepare:db.ensureRowNumbers,getRowByNumber:db.getRowByNumber,batchSnapshot:db.getBatchSnapshot,teamRows:db.teamRowsForDuplicates,commitArchive:db.commitBatchMutation};
 let clock=new Date('2026-12-13T10:00:00Z');const svc=createTableService(repo,{now:()=>clock});let checks=0;
 async function check(name,fn){await fn();checks++;console.log('PASS',name);}

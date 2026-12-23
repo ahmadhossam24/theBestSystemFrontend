@@ -9,7 +9,7 @@ import {emptyPerms} from './stage17-app/lib/data/agentPerms.js';
 const cols=['name','landline','contactPhone','feedback','uploadDate'].map(key=>({key,label:key,origin:'fixed',type:'text',readOnly:key==='uploadDate'}));
 const t=(id,teamId,tableType='dataset')=>({id,teamId,tableType,name:id,columns:cols});
 const d=t('d','a'),g=t('g','a','general'),other=t('other','a'),f=t('f','b');const tables=[d,g,other,f];
-const ctx=(role='teamAdmin',teamId='a')=>({user:{id:role,role,teamId,displayName:role},teams:[{id:teamId}],tables,perms:emptyPerms(),globalsByTeam:{}});
+const ctx=(role='teamAdmin',teamId='a')=>({user:{id:role,role,teamId,displayName:role,historicalAccess:{view:true,export:true}},teams:[{id:teamId}],tables,perms:emptyPerms(),globalsByTeam:{}});
 const actor=ctx().user, at='2026-12-13T10:00:00.000Z';
 const raw=(id,more={})=>({id,datasetTableId:d.id,generalTableId:null,values:{name:id,contactPhone:'0123'},extras:{},createdAt:at,updatedAt:at,...more});
 let n=0;async function check(name,fn){await fn();n++;console.log('PASS',name);}

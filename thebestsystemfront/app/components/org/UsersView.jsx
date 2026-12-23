@@ -1,5 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
+import {historicalAccess,historicGrantRole} from "../../lib/org/historicalAccess.js";
 import { can } from "../../lib/org/permissions.js";
 import { ROLES, ROLE_LABELS, isAdminRole } from "../../lib/org/roles.js";
 import { useOrgSnapshot } from "./useOrgSnapshot.js";
@@ -10,6 +11,7 @@ import { ConfirmModal, EmptyRow, Notice, PageHeader, RoleBadge, btnPrimary, fmtD
 export default function UsersView({ actor, mode = "active" }) {
   const s = useOrgSnapshot(actor);
   const [form, setForm] = useState(null); // {kind:"add"} | {kind:"edit", user} | {kind:"password", user}
+  const [historyGrant,setHistoryGrant]=useState(null);
   const [confirm, setConfirm] = useState(null); // {user}
   const [notice, setNotice] = useState("");
   const [confirmError, setConfirmError] = useState("");
@@ -120,6 +122,7 @@ export default function UsersView({ actor, mode = "active" }) {
                         Edit
                       </button>
                     )}
+                    {!deleted&&actor.role==="director"&&historicGrantRole(u.role)&&<button className={linkBtn} onClick={()=>{setConfirmError("");setHistoryGrant({user:u,...historicalAccess(u)});}}>Historical permissions</button>}
                     {!deleted && can(actor, "user.resetPassword", { user: u }, s.org) && (
                       <button className={linkBtn} aria-label={`Reset password ${u.username}`} onClick={() => setForm({ kind: "password", user: u })}>
                         Reset password
@@ -186,6 +189,11 @@ export default function UsersView({ actor, mode = "active" }) {
           }}
         />
       )}
+      {historyGrant&&actor.role==="director"&&<ConfirmModal title={`Historical permissions — ${historyGrant.user.displayName}`} confirmLabel="Save permissions" busy={busy} error={confirmError} onClose={()=>{if(!busy)setHistoryGrant(null);}} onConfirm={async()=>{setBusy(true);setConfirmError("");try{const r=await s.mutate(s.svc.setHistoricalAccess(actor.id,historyGrant.user.id,{view:historyGrant.view,export:historyGrant.export}));if(r.ok){setHistoryGrant(null);setNotice("Historical permissions updated.");}else setConfirmError(r.message);}catch(e){setConfirmError(e.message);}finally{setBusy(false);}}}>
+        <p>Active data export remains allowed within this administrator’s assigned scope. Historical permissions are separate.</p>
+        <label className="flex gap-2"><input type="checkbox" checked={historyGrant.view} disabled={busy} onChange={e=>{const checked=e.target.checked;setHistoryGrant(g=>({...g,view:checked,export:checked&&g.export}));}}/> View historical data</label>
+        <label className="flex gap-2"><input type="checkbox" checked={historyGrant.export} disabled={busy||!historyGrant.view} onChange={e=>{const checked=e.target.checked;setHistoryGrant(g=>({...g,export:checked}));}}/> Export historical data</label>
+      </ConfirmModal>}
       {confirm && (
         <ConfirmModal
           title={`Delete ${confirm.user.displayName}?`}

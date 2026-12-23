@@ -10,6 +10,7 @@
 // Passwords are hashed; no result ever contains a password or hash.
 // ---------------------------------------------------------------------------
 import { RANK, ROLES, isAdminRole, isRole, isTeamRole } from "./roles.js";
+import {historicalAccess} from "./historicalAccess.js";
 import { can, inScope } from "./permissions.js";
 import { hashPassword, verifyPassword } from "./password.js";
 import { checkDisplayName, checkName, checkPassword, checkUsername, cleanName, usernameKey } from "./validation.js";
@@ -35,6 +36,7 @@ export const publicUser = (u) =>
     createdAt: u.createdAt,
     updatedAt: u.updatedAt,
     deletedAt: u.deletedAt ?? null,
+    historicalAccess: historicalAccess(u),
   };
 
 const nameOf = (u) => u.displayName || u.username;
@@ -360,15 +362,30 @@ export function createOrgService(repo, opts = {}) {
         ...(moving ? { role: nextRole, branchId: p.branchId, teamId: p.teamId } : {}),
         updatedAt: now(),
       };
+      // A change of rank or placement cannot carry historical grants into a new scope.
+      if(updated.role!==target.role||updated.teamId!==target.teamId||updated.branchId!==target.branchId)updated.historicalAccess={view:false,export:false};
       const bits = [];
       if (updated.role !== target.role) bits.push(`role: ${target.role} -> ${updated.role}`);
       if (updated.teamId !== target.teamId) bits.push("moved team");
+      if(historicalAccess(target).view&&!historicalAccess(updated).view)bits.push("historical access reset");
       if (updated.username !== target.username) bits.push(`username: ${target.username} -> ${updated.username}`);
       if (updated.displayName !== target.displayName) bits.push("name changed");
       const failed = await commit([{ store: "users", put: updated }, log(actor, "user.edit", { type: "user", id: userId, name: nameOf(updated) }, { branchId: updated.branchId, teamId: updated.teamId, details: bits.join("; ") })]);
       return failed || ok(publicUser(updated));
     },
 
+    async setHistoricalAccess(actorId,userId,grants) {
+      const org=await loadOrg(),actor=actorIn(org,actorId),target=actorIn(org,userId);
+      if(!actor||actor.role!=="director")return FORBIDDEN();
+      if(!target)return NOT_FOUND("User");
+      if(!can(actor,"user.historicalAccess",{user:target},org))return FORBIDDEN();
+      if(typeof grants?.view!=="boolean"||typeof grants?.export!=="boolean"||grants.export&&!grants.view)return fail("invalid","Historical export requires historical viewing permission.");
+      const before=historicalAccess(target),next={view:grants.view,export:grants.export};
+      if(before.view===next.view&&before.export===next.export)return ok(publicUser(target));
+      const updated={...target,historicalAccess:next,updatedAt:now()};
+      const failed=await commit([{store:"users",put:updated},log(actor,"user.historicalAccess",{type:"user",id:userId,name:nameOf(target)},{branchId:target.branchId,teamId:target.teamId,details:`view: ${before.view} -> ${next.view}; export: ${before.export} -> ${next.export}`})]);
+      return failed||ok(publicUser(updated));
+    },
     async resetPassword(actorId, userId, newPassword) {
       const org = await loadOrg();
       const actor = actorIn(org, actorId);

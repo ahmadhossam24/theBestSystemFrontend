@@ -29,7 +29,7 @@ import "./sidebar.css";
 import { useTables } from "../setup-table/hooks/useTables";
 import { isAdminRole } from "../lib/org/roles.js";
 import { useSession } from "../lib/org/session.js";
-import { useScope } from "../lib/org/scope.js";
+
 import ScopePicker from "./org/ScopePicker.jsx";
 import { usePerms } from "../lib/data/permStore";
 import { tableVisibleTo } from "../lib/data/agentPerms";
@@ -49,6 +49,7 @@ function buildSections(tables, loaded, role) {
   const link = (t, icon) => ({ id: `table-${t.id}`, label: t.name, icon, path: `/tables/${t.id}` });
 
   const dataItems = [
+    {id:"tables-list",label:"All tables",icon:FaTable,path:"/tables"},
     {
       id: "data-datasets",
       label: "Datasets",
@@ -122,7 +123,7 @@ function buildSections(tables, loaded, role) {
       submenuItems: [
         { id: "settings-general", label: "General", icon: FaGlobe, path: "/xxx" },
         { id: "settings-security", label: "Security", icon: FaLock, path: "/xxx" },
-        { id: "settings-appearance", label: "Appearance", icon: FaPalette, path: "/xxx" },
+        { id: "settings-appearance", label: "Appearance", icon: FaPalette, path: "/settings/appearance" },
       ],
     },
     { id: "auditlog", label: "Audit Log", icon: FaHistory, hasSubmenu: false, path: "/xxx" },
@@ -135,15 +136,15 @@ function buildSections(tables, loaded, role) {
 }
 
 // A table's own pages (/tables/<id> and /tables/<id>/history/<row>) all light up its entry.
-const pathMatches = (pathname, path) => !!path && (pathname === path || pathname.startsWith(path + "/"));
+const pathMatches = (pathname, path) => !!path && (pathname === path || (path!=="/tables"&&pathname.startsWith(path + "/")));
 
 const itemActive = (pathname, item) =>
   pathMatches(pathname, item.path) || !!item.submenuItems?.some((s) => itemActive(pathname, s));
 
-export default function Sidebar({ user }) {
+export default function Sidebar({ user, scopeState, onScopeChange }) {
   const pathname = usePathname();
   const { signOut } = useSession();
-  const { branches, teams, scope, choose } = useScope(user);
+  const { branches, teams, scope } = scopeState;
   const { tables: teamTables, loaded } = useTables(scope.teamId || null); // the chosen team's tables only
   const { perms } = usePerms();
   // agents don't see tables whose columns are all hidden from them
@@ -181,7 +182,7 @@ export default function Sidebar({ user }) {
           <strong data-testid="actor-name" className="text-slate-700">{user.displayName}</strong>{" "}
           <RoleBadge role={user.role} />
         </div>
-        <ScopePicker user={user} scope={scope} branches={branches} teams={teams} choose={choose} />
+        {scopeState.ready?<ScopePicker user={user} scope={scope} branches={branches} teams={teams} choose={onScopeChange} />:<p className="px-4 py-2 text-xs text-slate-500" role="status">Loading teams…</p>}
         <div className="px-4">
           <button onClick={signOut} data-testid="sign-out" className="text-xs font-medium text-slate-500 hover:text-red-600 hover:underline">
             Sign out

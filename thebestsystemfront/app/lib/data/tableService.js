@@ -1,10 +1,11 @@
 import {versionOf,cellStamp,ownsLease} from './collaboration.js';
 // Stage 14 domain boundary. No React, browser globals or transport dependency.
 import { canReachTeam, tableCaps } from './dataRules.js';
+import {historicalAccess} from '../org/historicalAccess.js';
 import { isRole } from '../org/roles.js';
 import { modeFor, tableVisibleTo, visibleColumns, lifecycleEventVisibleTo } from './agentPerms.js';
 import { resolveColumns, getCellValue, applyCellEdit, isRowInTable, newRowId } from './rowModel.js';
-import {TRASH_ID,DESTINATION_CELL,activeMembership,activeWindow,membershipDay,cairoDay,inWindow,historicalMatch,destinationLabel,transferToken} from './lifecycle.js';
+import {TRASH_ID,DESTINATION_CELL,activeMembership,activeWindow,activeTrash,activeBatchRow,membershipDay,cairoDay,inWindow,historicalMatch,destinationLabel,transferToken} from './lifecycle.js';
 import { makeEditEvent,makeTransferEvent } from './history.js';
 import { planBulkEdit } from './bulk.js';
 import { planTransfer } from './transfer.js';
@@ -24,7 +25,7 @@ export function openTable(ctx, tableId) {
       (['agent','superAgent','teamAdmin'].includes(user.role) && user.teamId !== table.teamId)) return null;
   const scoped = tables.filter(t => t.teamId === table.teamId);
   if (!tableVisibleTo(perms,user,table,resolveColumns(table,scoped,null))) return null;
-  return {table,tables:scoped,user,perms,caps:tableCaps(user.role)};
+  return {table,tables:scoped,user,perms,caps:{...tableCaps(user.role),historical:historicalAccess(user)}};
 }
 export function editableColumn(scope, col) {
   return !!scope && !!col && !col.readOnly && scope.caps.editCells && modeFor(scope.perms,scope.user,scope.table.id,col)==='edit';
@@ -55,6 +56,12 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
   const safely=async fn=>{try{return await fn();}catch(e){return failure('storage',e?.message||'Storage operation failed.');}};
   const prepare=scope=>repo.prepare?.(scope.tables);
   const scopedRows=async scope=>{const window=activeWindow(now());return (await repo.queryRows(scope.table)).filter(r=>activeMembership(r,scope.table,window)&&(!r.teamId||r.teamId===scope.table.teamId));};
+  const archiveAllowed=(s,plan,snapshot,window,command)=>{
+    if(s.caps.historical.view)return true;
+    const batches=new Map(snapshot.batches.map(b=>[b.id,b]));
+    if(command.type.endsWith('Batches')&&command.ids.some(id=>!inWindow(cairoDay(batches.get(id)?.uploadedAt),window)))return false;
+    return plan.affectedRows.every(r=>activeBatchRow(r,batches.get(r.batchId),window));
+  };
   const canTarget=(ctx,s,id)=>s.tables.find(t=>t.id===id&&t.tableType==='general'&&t.id!==s.table.id&&openTable(ctx,t.id));
   const transferRows=async(s,c)=>{const byId=new Map((await scopedRows(s)).map(r=>[r.id,r])),ids=[...new Set(c.ids||[])];return ids.length&&ids.every(id=>byId.has(id))?ids.map(id=>byId.get(id)):null;};
   const transferInfo=(ctx,s,c,rows)=>{
@@ -83,13 +90,22 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
     });},
     batches(ctx,tableId){return safely(async()=>{
       const s=openTable(ctx,tableId);if(!s||!s.caps.import||!repo.batchSnapshot)return unavailable();
-      await prepare(s);const snapshot=await repo.batchSnapshot(s.table);
+      await prepare(s);let snapshot=await repo.batchSnapshot(s.table);
+      if(!s.caps.historical.view){
+        const window=activeWindow(now()),byBatch=new Map(snapshot.batches.map(b=>[b.id,b]));
+        // Exclude old/ambiguous upload groups in their entirety, avoiding metadata/count leakage.
+        const invalid=new Set(snapshot.rows.filter(r=>!activeBatchRow(r,byBatch.get(r.batchId),window)).map(r=>r.batchId));
+        const batches=snapshot.batches.filter(b=>inWindow(cairoDay(b.uploadedAt),window)&&!invalid.has(b.id));
+        const allowed=new Set(batches.map(b=>b.id));
+        snapshot={batches,rows:snapshot.rows.filter(r=>allowed.has(r.batchId))};
+      }
       const members=new Map();for(const row of snapshot.rows){const group=members.get(row.batchId)||[];group.push(row);members.set(row.batchId,group);}
       return success({batches:snapshot.batches.map(({requestFingerprint,...b})=>batchStats(b,members.get(b.id)||[],s.tables)),rows:snapshot.rows.map(r=>({id:r.id,rowNumber:r.rowNumber,batchId:r.batchId,excluded:!!r.datasetExcluded,batchArchived:!!r.datasetBatchArchived,destination:destinationLabel(r,s.tables)}))});
     });},
     previewArchive(ctx,c){return safely(async()=>{
       const s=openTable(ctx,c.tableId);if(!s||!s.caps.import||s.table.tableType!=='dataset'||!repo.batchSnapshot)return unavailable();
-      await prepare(s);const plan=planBatchMutation(await repo.batchSnapshot(s.table),c,s.table,s.user,now().toISOString(),'preview');
+      await prepare(s);const snapshot=await repo.batchSnapshot(s.table),plan=planBatchMutation(snapshot,c,s.table,s.user,now().toISOString(),'preview');
+      if(!archiveAllowed(s,plan,snapshot,activeWindow(now()),c))return unavailable();
       if(repo.leases&&(await repo.leases()).some(l=>plan.affectedRows.some(r=>r.id===l.rowId)))return failure('locked','Affected rows are reserved or locked. Finish active work first.');
       const verdict=await guard({type:c.type,scope:s,command:c,plan:{...plan,nextRows:plan.affectedRows}});
       if(!verdict?.ok)return verdict||failure('blocked','Operation blocked.');
@@ -103,9 +119,11 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
     historical(ctx,tableId,opts={}){return safely(async()=>{
       const s=openTable(ctx,tableId);if(!s||!s.caps.export||!repo.teamRows)return unavailable();await prepare(s);
       historicalMatch('2000-01-01',opts);const window=activeWindow(now());
-      const all=await repo.teamRows(s.table.teamId,s.tables),trash=opts.kind==='trash';
+      const trash=opts.kind==='trash';
+      if((!trash||opts.includeHistorical===true||opts.includeUnknown===true)&&!s.caps.historical.view)return unavailable();
+      const all=await repo.teamRows(s.table.teamId,s.tables);
       const rows=all.filter(r=>{
-        if(trash){if(!r.trash)return false;const day=cairoDay(r.trash.at);return historicalMatch(day,opts)&&(opts.includeHistorical===true||inWindow(day,window));}
+        if(trash){if(!r.trash)return false;const day=cairoDay(r.trash.at);return historicalMatch(day,opts)&&(opts.includeHistorical===true||activeTrash(r,window));}
         const member=s.table.tableType==='dataset'?r.datasetTableId===s.table.id:r.generalTableId===s.table.id&&!r.trash;
         const day=membershipDay(r,s.table);return member&&!inWindow(day,window)&&historicalMatch(day,opts);
       }).sort((a,b)=>a.rowNumber-b.rowNumber);
@@ -114,7 +132,8 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       const cols=trash?[...trashColumns.values()]:displayColumns(s,null);
       const entries=rows.map(r=>({id:r.id,rowNumber:r.rowNumber,day:trash?cairoDay(r.trash.at):membershipDay(r,s.table),previousTableId:r.trash?.previousTableId||null,previousTableName:r.trash?.previousTableName||'',previousEnteredAt:r.trash?.previousEnteredAt||null,trashedBy:r.trash?.by||'',archived:!!(r.datasetBatchArchived||r.datasetExcluded),cells:trash?[r.trash?.previousTableName||'',r.trash?.previousEnteredAt||'Unknown',r.trash?.by||'',...cols.map(c=>getCellValue(r,c,s.tables))]:cols.map(c=>getCellValue(r,c,s.tables)),token:transferToken(s.table.id,TRASH_ID,[r])}));
       const labels=trash?['Previous destination','Previous entry timestamp','Trashed by',...cols.map(c=>c.label)]:cols.map(c=>c.label);
-      return success({labels,entries,window,aoa:[['Row #','Membership date',...labels],...entries.map(r=>[String(r.rowNumber),r.day||'Unknown',...r.cells.map(v=>String(v??''))])]});
+      const mayExport=s.caps.historical.export||(trash&&!opts.includeHistorical&&!opts.includeUnknown);
+      return success({labels,entries,window,canExport:mayExport,aoa:mayExport?[['Row #','Membership date',...labels],...entries.map(r=>[String(r.rowNumber),r.day||'Unknown',...r.cells.map(v=>String(v??''))])]:null});
     });},
     query(ctx,tableId) {return safely(async()=>{const s=openTable(ctx,tableId);if(!s)return unavailable();await prepare(s);return success(await scopedRows(s));});},
     findRow(ctx,tableId,number,teamId) {return safely(async()=>{
@@ -133,8 +152,9 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       await prepare(s);
       const row=await repo.getRow(rowId);
       const ownMember=!!row&&(s.table.tableType==='dataset'?row.datasetTableId===s.table.id:row.generalTableId===s.table.id&&!row.trash);
-      const archivedAdmin=ownMember&&s.caps.import&&s.table.tableType==='dataset'&&(row.datasetBatchArchived||row.datasetExcluded);
-      const historicalAdmin=s.caps.export&&historical&&(ownMember||row?.trash&&row.teamId===s.table.teamId);
+      const window=activeWindow(now());
+      const archivedAdmin=ownMember&&s.caps.import&&s.table.tableType==='dataset'&&(row.datasetBatchArchived||row.datasetExcluded)&&(inWindow(membershipDay(row,s.table),window)||s.caps.historical.view);
+      const historicalAdmin=s.caps.historical.view&&historical&&(ownMember||row?.trash&&row.teamId===s.table.teamId)||s.caps.export&&historical&&row?.teamId===s.table.teamId&&activeTrash(row,window);
       if(!row||(row.teamId&&row.teamId!==s.table.teamId)||(!archivedAdmin&&!historicalAdmin&&!activeMembership(row,s.table,now())))return failure('not_found','This row no longer exists.');
       const visible=displayColumns(s,null);
       const header=visible.filter(c=>['landline','name'].includes(c.key)&&!c.ownerTableId).map(c=>getCellValue(row,c,s.tables)).filter(Boolean).join(' · ');
@@ -148,12 +168,19 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       const s=openTable(ctx,command.tableId);if(!s||!s.caps.export)return unavailable();
       await prepare(s);
       const {datasetFilter,search,filters={},includeDeleted}=command;
-      const current=await scopedRows(s),byId=new Map(current.map(r=>[r.id,r]));
+      if(command.allDates&&!s.caps.historical.export)return unavailable();
+      // All dates means retained membership, even archived dataset rows; Trash stays a separate export.
+      const current=command.allDates?(await repo.teamRows(s.table.teamId,s.tables)).filter(r=>r.teamId===s.table.teamId&&(s.table.tableType==='dataset'?r.datasetTableId===s.table.id:!r.trash&&r.generalTableId===s.table.id)):await scopedRows(s),byId=new Map(current.map(r=>[r.id,r]));
       let rows=Array.isArray(command.rows)?command.rows.map(r=>byId.get(r.id)).filter(Boolean):current;
       const columns=displayColumns(s,datasetFilter);
       if(!command.projectionOnly)rows=matchingRows(rows,columns,s.tables,{datasetFilter,search,filters});
       const cols=exportColumns(columns,s.table,s.tables,ctx.globalsByTeam||{},includeDeleted,datasetFilter);
-      return success(tableToAoa(cols,rows,(r,c)=>getCellValue(r,c,s.tables)));
+      const aoa=tableToAoa(cols,rows,(r,c)=>getCellValue(r,c,s.tables));
+      if(command.allDates){
+        aoa[0].push('Permanent row #','Membership date (Cairo)','Dataset archive state');
+        rows.forEach((r,i)=>aoa[i+1].push(String(r.rowNumber??''),membershipDay(r,s.table)||'Unknown',s.table.tableType==='dataset'?(r.datasetBatchArchived||r.datasetExcluded?'Archived':'Visible'):'Not applicable'));
+      }
+      return success(aoa);
     });},
     mutate(context,c,{onPrepared}={}) {return enqueue(()=>safely(async()=>{
       const ctx=typeof context==='function'?context():context;
@@ -165,7 +192,8 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       const action=c.type, auth=repo.lease?{actorId:user.id,sessionId:ctx.sessionId,token:c.token,reservationToken:c.reservationToken,action,table,validate:()=>{if(repo.connected&&!repo.connected())throw Error('Disconnected: writes paused.');ctx.validateStored?.();}}:null, by=user.displayName||'', date=now(),at=date.toISOString();
       if(['archiveBatches','restoreBatches','archiveRows','restoreRows'].includes(action)){
         if(!caps.import||table.tableType!=='dataset'||!repo.batchSnapshot||!repo.commitArchive)return unavailable();
-        const operationId=newId('op'),plan=planBatchMutation(await repo.batchSnapshot(table),c,table,user,at,operationId);
+        const operationId=newId('op'),snapshot=await repo.batchSnapshot(table),plan=planBatchMutation(snapshot,c,table,user,at,operationId);
+        if(!archiveAllowed(s,plan,snapshot,activeWindow(date),c))return unavailable();
         if(!c.previewToken||c.previewToken!==plan.token)return failure('conflict','Dataset changed since preview. Review again.');
         if(plan.inferred&&!c.reviewInferred)return failure('invalid','Review inferred legacy groups before continuing.');
         const verdict=await guard({type:action,scope:s,command:c,plan:{...plan,nextRows:plan.affectedRows},operationId,at});
@@ -177,6 +205,7 @@ export function createTableService(repo,{now=()=>new Date(),newId=defaultId,guar
       if(action==='restoreTrash'){
         if(!caps.export||!repo.teamRows)return unavailable();const row=(await repo.teamRows(table.teamId,tables)).find(r=>r.id===c.rowId&&r.trash);
         if(!row)return failure('not_found','Trash record no longer exists.');
+        if(!s.caps.historical.view&&!activeTrash(row,activeWindow(date)))return unavailable();
         if(c.previewToken!==transferToken(table.id,TRASH_ID,[row]))return failure('conflict','Trash record changed. Review again.');
         const previous=tables.find(t=>t.id===row.trash.previousTableId&&t.tableType==='general'&&openTable(ctx,t.id));
         const target=tables.find(t=>t.id===(c.targetId||previous?.id)&&t.tableType==='general'&&openTable(ctx,t.id));

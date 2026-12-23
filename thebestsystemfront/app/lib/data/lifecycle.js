@@ -44,3 +44,12 @@ export function destinationLabel(row,tables,allowedIds){
 }
 export const destinationSignature=row=>JSON.stringify([row.id,row.generalTableId||null,row.generalEnteredAt??null,row.trash||null,!!row.datasetBatchArchived,row.datasetExcluded||null]);
 export const transferToken=(tableId,targetId,rows)=>JSON.stringify([tableId,targetId,rows.map(destinationSignature).sort()]);
+
+// Trash has both a lifecycle timestamp and the prior general membership timestamp.
+// A recent Trash event cannot make an older/unknown membership exportable as active.
+export function activeTrash(row,window){
+  return !!row.trash&&inWindow(cairoDay(row.trash.at),window)&&inWindow(cairoDay(row.trash.previousEnteredAt),window);
+}
+export function activeBatchRow(row,batch,window){
+  return inWindow(uploadDay(row),window)&&(!batch||inWindow(cairoDay(batch.uploadedAt),window));
+}

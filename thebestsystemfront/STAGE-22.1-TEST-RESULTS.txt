@@ -1,0 +1,114 @@
+STAGE 22.1 — VALIDATION RESULTS
+2026-12-23 | Node 24.24.0 | existing fake-indexeddb dependency
+
+Final regression (after refinements): 2,951 reported checks passed, zero
+suite failures. The 130 memory + 130 IndexedDB numbers are subtotals
+within the legacy service suite's 268, not additional checks. Three new
+action-dispatch checks are included in the original permission matrix.
+Prior Stage 17/18 fixtures now explicitly grant historical access where
+testing all-date legacy admin behavior, not weakening denial tests.
+
+New Stage 22.1 suites: 9 scenario groups passed, including director
+grant/revoke and audit in memory and IndexedDB, independent permissions,
+default denial and old data/archives/Trash, active operations, rollover,
+team URL mismatch and empty branch, six theme IDs and contrast of accent
+versus white. Multiple assertions per group.
+
+Stage 22 synthetic scale: 8 scenario groups passed at 5,000 rows/10
+simulated actors and 8 at 20,000/20. Separate service instances over
+fake IndexedDB, not actual people, network or independent browsers.
+
+Static checks: 113 app JS/JSX files parsed with zero TypeScript JSX
+parser syntax diagnostics; new test runner and test file node --check
+passed; whitespace diff check with original CRLF accounted for passed.
+Not full build or type-check.
+
+Not run: actual Next.js build/rendering, sticky column/keyboard/modal
+focus interaction, theme visual QA and XLSX browser downloads. Supplied
+archive lacks frontend root manifest/runtime dependencies; Chromium
+launcher exists but actual binary missing. Existing automated checks
+exercise storage/domain and scope decision functions, not full browser
+UX. Human/manual acceptance remains pending. Measurements below are
+synthetic and were made during other regression execution; they are not
+a clean A/B comparison to Stage 22 and not latency promises.
+
+Frontend only. Production authorization, transactional role/grant
+revocation and export enforcement belong to Django. The local data
+store itself is not protected from developer tools; view permission
+cannot prevent manual copying. No backend implementation.
+
+=== Final accumulated regression summary ===
+2325 checks passed, 0 failed
+memory: 130 passed, 0 failed
+indexeddb: 130 passed, 0 failed
+268 passed, 0 failed
+ALL TESTS PASSED
+21 stage 13 checks passed
+40 stage 14 checks passed
+26 Stage 15 domain checks passed
+27 Stage 16 checks passed
+22 Stage 17 checks passed
+23 Stage 18 checks passed
+26 Stage 19 checks passed
+25 Stage 20 checks passed
+14 Stage 21 checks passed
+4 Stage 21 native transport checks passed
+17 passed, 0 failed
+59 passed, 0 failed
+39 passed, 0 failed
+15 passed, 0 failed
+Accumulated regression suites passed.
+
+=== New Stage 22.1 scenarios ===
+PASS memory: director only grants, separate view/export, audit, revoke
+PASS IndexedDB: director only grants, separate view/export, audit, revoke
+PASS date scope defaults: director and granted admin only historical view; ordinary query remains active
+PASS global export defaults active; all dates requires both grants; includes retained archived datasets
+PASS restricted admins cannot enumerate or mutate old batches; current batch archive/restore permitted
+PASS current Trash is manageable/exportable without grants; older or unknown membership is restricted
+PASS archive confirmation becomes invalid when date window rolls forward even with old valid token
+PASS team scope routing detects stale table/history URL, never opens another team by matching name, supports empty branch
+PASS six distinct theme palettes; invalid preferences fall back; account-specific storage keys
+9 Stage 22.1 scenario groups passed
+
+=== Stage 22 synthetic workload rerun ===
+=== Synthetic Stage 22 5000 rows, 10 agents ===
+MEASURE import batch (fake IndexedDB) 1292.9 ms
+PASS spreadsheet header conversion, duplicate warnings and atomic numbered import
+MEASURE query (fake IndexedDB + date scope) 194.1 ms
+MEASURE personal search + choice filter + sort + page min/median/max 0.6 1.0 4.1 ms
+MEASURE team Prioritize + page min/median/max 37.4 41.9 78.5 ms
+MEASURE team Focus + page min/median/max 31.3 34.3 36.2 ms
+PASS authoritative query and view computation at target row count
+MEASURE same-row reservation race 9.9 ms
+PASS all actors race for one row, one winner; ownership tokens never exposed to peers
+MEASURE distinct-row concurrent reservations 9.6 ms
+MEASURE all agents complete two locked edits and release 108.3 ms
+PASS independent actors reserve distinct IDs, even same phone, copy, manually assign, save feedback, release and select next
+PASS published Prioritize/Focus, conflict protected publication, personal search and working order stabilization
+PASS agent transfers, retransfers, trashes and retransfers with history and identity intact
+MEASURE archive full pilot batch (preview + commit) 1528.2 ms
+MEASURE restore full pilot batch (preview + commit) 1414.1 ms
+PASS archive blocks active work; selected and batch archive/restore preserve independent general membership
+PASS role boundaries, clipboard projection, history and active-date calendar rollover
+8 Stage 22 scenario groups passed for 5000 rows / 10 agents
+=== Synthetic Stage 22 20000 rows, 20 agents ===
+MEASURE import batch (fake IndexedDB) 4534.1 ms
+PASS spreadsheet header conversion, duplicate warnings and atomic numbered import
+MEASURE query (fake IndexedDB + date scope) 736.7 ms
+MEASURE personal search + choice filter + sort + page min/median/max 7.8 10.2 16.3 ms
+MEASURE team Prioritize + page min/median/max 156.3 244.8 312.6 ms
+MEASURE team Focus + page min/median/max 120.2 151.9 249.4 ms
+PASS authoritative query and view computation at target row count
+MEASURE same-row reservation race 29.5 ms
+PASS all actors race for one row, one winner; ownership tokens never exposed to peers
+MEASURE distinct-row concurrent reservations 27.8 ms
+MEASURE all agents complete two locked edits and release 191.3 ms
+PASS independent actors reserve distinct IDs, even same phone, copy, manually assign, save feedback, release and select next
+PASS published Prioritize/Focus, conflict protected publication, personal search and working order stabilization
+PASS agent transfers, retransfers, trashes and retransfers with history and identity intact
+MEASURE archive full pilot batch (preview + commit) 4169.9 ms
+MEASURE restore full pilot batch (preview + commit) 4246.8 ms
+PASS archive blocks active work; selected and batch archive/restore preserve independent general membership
+PASS role boundaries, clipboard projection, history and active-date calendar rollover
+8 Stage 22 scenario groups passed for 20000 rows / 20 agents

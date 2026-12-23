@@ -22,7 +22,8 @@ const read = (userId) => {
 export function useScope(user) {
   const svc = getOrgService();
   const [data, setData] = useState({ branches: [], teams: [], ready: false });
-  const [stored, setStored] = useState(null);
+  const [storedState, setStoredState] = useState({id:null,value:null});
+  const stored=storedState.value;
   const userId = user?.id;
   const accessKey=JSON.stringify([userId,user?.role,user?.teamId,user?.branchId]);
 
@@ -42,24 +43,26 @@ export function useScope(user) {
 
   useEffect(() => {
     if (!userId) return;
-    const sync = () => setStored(read(userId));
+    const sync = () => setStoredState({id:userId,value:read(userId)});
     sync();
     window.addEventListener(EVT, sync);
-    return () => window.removeEventListener(EVT, sync);
+    const storage=e=>{if(e.key===keyOf(userId))sync();};window.addEventListener("storage",storage);
+    return () => {window.removeEventListener(EVT, sync);window.removeEventListener("storage",storage);};
   }, [userId]);
 
   const scope = useMemo(() => resolveScope(user, data.branches, data.teams, stored), [user, data, stored]);
 
   const choose = useCallback(
     ({ branchId, teamId }) => {
-      if (!userId) return;
+      if (!userId) return false;
       try {
         localStorage.setItem(keyOf(userId), JSON.stringify({ branchId, teamId }));
-      } catch {}
-      window.dispatchEvent(new Event(EVT));
+      } catch {return false;}
+      setStoredState({id:userId,value:{branchId,teamId}});
+      window.dispatchEvent(new Event(EVT));return true;
     },
     [userId]
   );
 
-  return { ...data, ready:data.ready&&data.accessKey===accessKey, scope, choose };
+  return { ...data, ready:data.ready&&data.accessKey===accessKey&&storedState.id===userId, scope, choose };
 }

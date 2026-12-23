@@ -2,6 +2,7 @@
 // Admin page: export tables to Excel. Director = every team, branch admin = his branch, team admin = her team.
 // Always limited to the teams the signed-in person can see (the same list the scope picker uses).
 import { useEffect, useMemo, useState } from "react";
+import {historicalAccess} from "../../lib/org/historicalAccess.js";
 import { useScope } from "../../lib/org/scope.js";
 import { useTables } from "../../setup-table/hooks/useTables";
 import {browserTableService as service} from "../../lib/data/browserTableService.js";
@@ -19,26 +20,32 @@ export default function ExportView({ actor }) {
   const teamTables = useMemo(() => myTables.filter((t) => t.teamId === scope.teamId), [myTables, scope.teamId]);
   const windowKey=useCalendarWindow();
   const ctx={user:actor,teams,tables:allTables,globalsByTeam,perms:emptyPerms()};
-  const [counts, setCounts] = useState({});
+  const [countState, setCountState] = useState({key:null,values:{}});
   const [picked, setPicked] = useState(new Set());
+  const canHistorical=historicalAccess(actor).export;
+  const [allDates,setAllDates]=useState(false);
+  const includeHistorical=canHistorical&&allDates;
+  const countKey=JSON.stringify([actor.id,actor.role,scope.teamId,includeHistorical,windowKey,myTables.map(t=>t.id)]);
+  const counts=countState.key===countKey?countState.values:{};
   const [includeDeleted, setIncludeDeleted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
 
   useEffect(() => {
-    let live = true;
+    let live = true;setCountState({key:null,values:{}});
     (async () => {
-      try{const entries=await Promise.all(myTables.map(async t=>[t.id,unwrap(await service.query(ctx,t.id)).length]));if(live)setCounts(Object.fromEntries(entries));}catch(e){if(live)setNotice({kind:"error",text:e.message});}
+      try{const entries=await Promise.all(myTables.map(async t=>[t.id,includeHistorical?unwrap(await service.exportView(ctx,{tableId:t.id,allDates:true})).length-1:unwrap(await service.query(ctx,t.id)).length]));if(live)setCountState({key:countKey,values:Object.fromEntries(entries)});}catch(e){if(live)setNotice({kind:"error",text:e.message});}
     })();
     return () => {
       live = false;
     };
-  }, [myTables,windowKey]);
+  }, [myTables,countKey,actor]);
   useEffect(() => setPicked(new Set(teamTables.map((t) => t.id))), [teamTables]);
   useEffect(() => setNotice(null), [scope.teamId]);
+  useEffect(()=>{if(!canHistorical)setAllDates(false);},[canHistorical]);
 
   const sheetFor = async (t, prefix) => {
-    const aoa=unwrap(await service.exportView(ctx,{tableId:t.id,includeDeleted}));
+    const aoa=unwrap(await service.exportView(ctx,{tableId:t.id,includeDeleted,allDates:includeHistorical}));
     return {name:prefix?`${prefix} - ${t.name}`:t.name,aoa,rows:aoa.length-1};
   };
   const infoSheet = (list) => ({
@@ -46,6 +53,7 @@ export default function ExportView({ actor }) {
     aoa: [
       ["Exported by", actor.displayName],
       ["Exported on", new Date().toLocaleString()],
+      ["Date scope",includeHistorical?"All retained membership dates (includes archived dataset rows)":"Active only"],
       ["Include deleted columns", includeDeleted ? "Yes" : "No"],
       [],
       ["Team", "Branch", "Table", "Type", "Rows"],
@@ -85,7 +93,7 @@ export default function ExportView({ actor }) {
     <div>
       <h1 className="text-xl font-semibold text-slate-800">Export data</h1>
       <p className="mt-1 text-sm text-slate-500" data-testid="export-scope">
-        Team <strong className="text-slate-700">{team.name}</strong>{team.branchName ? ` (${team.branchName})` : ""}. Active rows only (current and previous Cairo calendar months). One sheet per table, plus an Info sheet.
+        Team <strong className="text-slate-700">{team.name}</strong>{team.branchName ? ` (${team.branchName})` : ""}. {includeHistorical?"All retained membership dates, including archived dataset rows. Trash is exported separately.":"Active rows only (current and previous Cairo calendar months)."} One sheet per table, plus an Info sheet.
       </p>
       {notice && <div className="mt-3"><Notice kind={notice.kind}>{notice.text}</Notice></div>}
       {!loaded ? (
@@ -103,6 +111,7 @@ export default function ExportView({ actor }) {
           ))}
         </ul>
       )}
+      {canHistorical&&<label className="mt-4 flex items-center gap-2 text-sm"><input type="checkbox" checked={includeHistorical} disabled={busy} onChange={e=>{setCountState({key:null,values:{}});setAllDates(e.target.checked);}}/> Include all dates (historical and archived dataset records)</label>}
       <label className="mt-4 flex items-center gap-2 text-sm text-slate-600"><input type="checkbox" checked={includeDeleted} disabled={busy} onChange={e => setIncludeDeleted(e.target.checked)} /> Include deleted columns</label>
       <div className="mt-4 flex flex-wrap gap-2">
         <button className={btnPrimary} data-testid="export-team" disabled={busy || picked.size === 0} onClick={() => run("team")}>

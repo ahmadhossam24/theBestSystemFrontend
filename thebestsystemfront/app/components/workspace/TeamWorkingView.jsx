@@ -9,14 +9,15 @@ export default function TeamWorkingView({state,view,admin,editing}){
   const active=published.status==='active',unavailable=published.status==='unavailable',canChange=admin&&!busy&&!editing&&Number.isSafeInteger(published.revision);
   return <section className="mb-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm" aria-label="Team working view">
     <div className="flex flex-wrap items-center gap-2">
-      <strong className="text-slate-800">Team Working View</strong>
-      {displayed.status==='active'&&<span className="rounded bg-blue-100 px-2 py-1 text-blue-800">{displayed.active.mode==='focus'?'Focus':'Prioritize'}</span>}
-      <button className="ops-grid-button" aria-pressed={view.teamMode} disabled={editing||!active} onClick={()=>setMode('team')}>Team view</button>
-      <button className="ops-grid-button" aria-pressed={!view.teamMode} disabled={editing} onClick={()=>setMode('personal')}>Personal view</button>
+      <div role="group" aria-label="Choose displayed view" className="ops-view-toggle">
+        <button aria-pressed={!view.teamMode} disabled={editing} onClick={()=>setMode('personal')}>Personal view</button>
+        <button aria-pressed={view.teamMode} disabled={editing||!active} onClick={()=>setMode('team')}>Team view</button>
+      </div>
       <button className="ops-grid-button" disabled={busy} onClick={()=>refresh()}>Refresh team view</button>
       {busy&&<span>Checking…</span>}
     </div>
-    {displayed.status==='active'&&<div className="mt-2"><strong>{displayed.active.name}</strong><p className="whitespace-pre-wrap text-slate-700">{displayed.active.instruction}</p><p className="text-xs text-slate-500">Published by {displayed.active.publishedBy} · revision {displayed.revision} · {displayed.active.mode==='focus'?'Matching rows only in Team view.':'Matching rows first; other eligible rows follow.'}</p></div>}
+    <div className="ops-view-banner" data-mode={view.teamMode?'team':'personal'} role="status"><strong>{view.teamMode?('Team view · '+(displayed.active?.mode==='focus'?'Focus':'Prioritize')):'Personal view · Your own filters'}</strong><p className="text-xs">{view.teamMode?(displayed.active?.mode==='focus'?'Only matching rows are displayed.':'Matching rows are listed first.'):'Search, filter and sort independently. Team publication does not change this view.'}</p></div>
+    {displayed.status==='active'&&<div className="mt-2">{!view.teamMode&&<span className="text-xs font-medium text-slate-500">Published team view (not currently applied): </span>}<strong>{displayed.active.name}</strong><p className="whitespace-pre-wrap text-slate-700">{displayed.active.instruction}</p><p className="text-xs text-slate-500">Published by {displayed.active.publishedBy} · revision {displayed.revision} · {displayed.active.mode==='focus'?'Matching rows only in Team view.':'Matching rows first; other eligible rows follow.'}</p></div>}
     {unavailable&&!view.teamMode&&<p className="mt-2 text-amber-800" role="status">The team view is unavailable. Use your personal view.</p>}
     {published.status==='none'&&!view.teamMode&&<p className="mt-2 text-slate-600">No team view is published. Your personal filters are available.</p>}
     {view.teamMode&&<p className="mt-2 text-slate-600">Team ordering and filters are published. Switch to Personal view to search or sort independently.</p>}

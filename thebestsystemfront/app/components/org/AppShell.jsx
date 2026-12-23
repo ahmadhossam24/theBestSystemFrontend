@@ -6,6 +6,10 @@
 //   signed in               -> sidebar + page, unless the role may not open that page
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import {useScope} from "../../lib/org/scope.js";
+import {tableScopeMismatch} from "../../lib/org/scopeLogic.js";
+import {useTables} from "../../setup-table/hooks/useTables";
+import {useTheme} from "../../lib/org/useTheme.js";
 import Sidebar from "../sidebar.jsx";
 import { getOrgService } from "../../lib/org/orgClient.js";
 import { useSession } from "../../lib/org/session.js";
@@ -17,6 +21,18 @@ export default function AppShell({ children }) {
   const pathname = usePathname();
   const router = useRouter();
   const { loading, user } = useSession();
+  const scopeState=useScope(user),{tables,loaded:tablesReady}=useTables();
+  const theme=useTheme(user?.id);
+  const [switching,setSwitching]=useState(false),[scopeError,setScopeError]=useState("");
+  const mismatch=scopeState.ready&&tablesReady&&tableScopeMismatch(pathname,scopeState.scope,tables,scopeState.teams);
+  const dataPage=pathname==="/tables"||pathname?.startsWith("/tables/");
+  const changeScope=next=>{
+    if(next.branchId===scopeState.scope.branchId&&next.teamId===scopeState.scope.teamId)return;
+    if(!scopeState.choose(next)){setScopeError("Could not save the team selection in this browser.");return;}
+    setScopeError("");setSwitching(true);router.replace("/tables");
+  };
+  useEffect(()=>{if(mismatch)router.replace("/tables");},[mismatch,router]);
+  useEffect(()=>{if(switching&&pathname==="/tables"&&scopeState.ready){const id=setTimeout(()=>setSwitching(false),180);return()=>clearTimeout(id);}},[switching,pathname,scopeState.ready,scopeState.scope.teamId]);
   const [firstRun, setFirstRun] = useState(null);
   const pub = isPublicPath(pathname);
   const [sidebarHidden,setSidebarHidden]=useState(false);
@@ -42,12 +58,13 @@ export default function AppShell({ children }) {
   if (loading || firstRun === null || firstRun || !user) return <Loading />;
 
   return (
-    <div style={{ display: "flex", height: "100vh" }}>
-      <div style={{display:sidebarHidden?"none":"block",flexShrink:0}}><Sidebar user={user} /></div>
-      <main style={{ flex: 1, minWidth: 0, padding: "24px", background: "#f8fafc", overflow: "auto" }}>
+    <div data-theme={theme} style={{ display: "flex", height: "100vh" }}>
+      <div style={{display:sidebarHidden?"none":"block",flexShrink:0}}><Sidebar user={user} scopeState={scopeState} onScopeChange={changeScope} /></div>
+      <main style={{ flex: 1, minWidth: 0, padding: "24px", background: "var(--ops-canvas)", overflow: "auto" }}>
         <button type="button" onClick={toggleSidebar} aria-expanded={!sidebarHidden} className="mb-2 rounded-md border border-slate-200 bg-white px-3 py-1 text-sm text-slate-600">{sidebarHidden?"Show sidebar":"Hide sidebar"}</button>
-        <div style={{ background: "white", borderRadius: "24px", padding: "24px", minHeight: "100%" }}>
-          {canOpenPath(user, pathname) ? (
+        <div style={{ background: "var(--ops-surface)", borderRadius: "24px", padding: "24px", minHeight: "100%" }}>
+          {scopeError&&<p role="alert" className="mb-3 rounded bg-red-50 p-2 text-red-700">{scopeError}</p>}
+          {(switching||mismatch||dataPage&&(!scopeState.ready||!tablesReady)) ? <div className="ops-loading" role="status"><span className="ops-spinner"/> Loading selected team…</div> : canOpenPath(user, pathname) ? (
             children
           ) : (
             <div>

@@ -1,12 +1,6 @@
                             غالبا هنحتاج ان الايجنت ميشوفش غير عدد ارقام معين مخصصين ليه
+i think cell edit locks (blocking other user if cell is being editied) isnt working -- verify that
 when data gets bigger with real using will this make problem for ex: when i want to archive batch it retrieves all batches and all rows .... will not that be a pig broblem when real using, also transactions for every row , ctrl z mechanism that keep tracking of everycell,  
-when director or branch admin change team scope (pick another team) the data in displayed table (if he in specific table) not changing even if i refreshed until i go to another page
-team admin and branch admin still can access historical data (more that two months of upload date) we might change this
 when admin search then put team view if there is permission setting col is hidden for this agent this agent will not recieve the team view because the search affects the hidden col too (this can be ok cuz team view logic is used for filteration set of rows not searching for specific row)
 ask noor atef if she need to filter all rows except for specific value for ex: if she need to filter all rows for all feedbacks except for "accept" feedback cuz we dont have this feature on our solution
 admin force release all agents reservations and locks is not implemented 
-what will happen when internet disconnect scenario
-we need to stick the actions column in tables    
-we need to make the message reserved by you with different colors reserved by another users or change entire row color
-we need better ui ux to distinguesh between team view showed or personal view showed
-archive and team trash ui has a problem the confirmation message appears at top and user dont know (should scroll automatically to the mesaage at least)
